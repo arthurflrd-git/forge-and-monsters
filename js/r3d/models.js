@@ -264,15 +264,17 @@ function mkFM(k) {
 }
 
 /* ---------- personnage ---------- */
-function mkPlayer() {
+function mkPlayer(col) {
   const grp = new THREE.Group(), mat = R3D.matSolid, gm = R3D.matGlow, add = (geo, m = mat, sh = true) => { const o = new THREE.Mesh(geo, m); o.castShadow = sh; grp.add(o); return o; };
   const P = { grp };
+  /* coop : un coéquipier porte sa couleur (sac à dos, brassards, anneau au sol) */
+  if (col) { const cm = new THREE.MeshStandardMaterial({ color: new THREE.Color(col), roughness: .55, metalness: .1 }); P.pack = add(new THREE.BoxGeometry(.2, .28, .3), cm); P.pack.position.set(-.2, .46, 0); P.band = add(new THREE.BoxGeometry(.38, .07, .28), cm); P.band.position.set(0, .6, 0); P.cm = cm; }
   P.body = add(gbBuild(g => { g.box(.34, .36, .24, 0, .42, 0, M_HULL); g.box(.36, .08, .26, 0, .56, 0, M_SIG); g.box(.18, .3, .2, -.2, .44, 0, M_INK2); g.cyl(.05, .05, .12, 6, -.2, .74, .05, M_INK); g.box(.26, .1, .22, 0, .32, 0, M_INK2); }));
   P.head = add(gbBuild(g => { g.box(.26, .22, .24, 0, 0, 0, M_HULL2); g.box(.04, .03, .03, 0, .22, 0, M_INK); g.cyl(.012, .012, .14, 4, -.05, .22, .06, M_INK); g.sph(.025, -.05, .37, .06, M_SIG, 1, 1, 1, 0); }));
   P.visor = add(gbBuild(g => g.box(.03, .09, .19, .13, .06, 0, '#7fdcff')), gm, false);
   P.legs = [0, 1].map(i => add(gbBuild(g => { g.box(.1, .32, .1, 0, -.32, 0, M_INK); g.box(.16, .07, .12, .03, -.36, 0, M_INK2); })));
   P.arms = [0, 1].map(i => add(gbBuild(g => { g.box(.08, .3, .08, 0, -.3, 0, M_HULL2); g.box(.1, .08, .1, 0, -.36, 0, M_INK); })));
-  P.ring = new THREE.Mesh(new THREE.RingGeometry(.3, .38, 24), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .35, depthWrite: false })); P.ring.rotation.x = -Math.PI / 2; P.ring.position.y = .03; grp.add(P.ring);
+  P.ring = new THREE.Mesh(new THREE.RingGeometry(.3, .38, 24), new THREE.MeshBasicMaterial({ color: col ? new THREE.Color(col) : 0xffffff, transparent: true, opacity: col ? .6 : .35, depthWrite: false })); P.col = col; P.ring.rotation.x = -Math.PI / 2; P.ring.position.y = .03; grp.add(P.ring);
   P.lx = null; P.ly = null; P.face = 0; P.ph = 0; P.mv = 0; return P;
 }
 
@@ -372,6 +374,7 @@ R3D.prepModels = function () {
   if (R3D.core) R3D.scene.remove(R3D.core.grp); R3D.core = mkCore(); R3D.scene.add(R3D.core.grp);
   if (R3D.nests) R3D.nests.forEach(n => R3D.scene.remove(n)); R3D.nests = W.nests.map(n => { const o = mkNest(bio.f); o.position.set(n.x + .5, 0, n.y + .5); R3D.scene.add(o); return o; });
   if (R3D.pl) R3D.scene.remove(R3D.pl.grp); R3D.pl = mkPlayer(); R3D.scene.add(R3D.pl.grp); R3D.pl.grp.visible = false;
+  if (R3D.ops) for (const M of R3D.ops.values()) R3D.scene.remove(M.grp); R3D.ops = new Map();
   if (R3D.wires) { R3D.scene.remove(R3D.wires); R3D.wires.geometry.dispose(); R3D.wires = null; } R3D.wireSig = -1; R3D.listSig = -1;
   if (ITEMS.length > R3D.IP.length) for (let i = R3D.IP.length; i < ITEMS.length; i++) R3D.IP.push(new IPool(itemGeo(i), R3D.matSolid, 64));
 };
@@ -406,7 +409,7 @@ R3D.modelsTick = function (dt, T, acc) {
   for (const k in BM) { const bm = BM[k]; bm.body.end(); bm.glow && bm.glow.end(); bm.parts.forEach(p => p.pool.end()); }
   for (const k in BP) { const v = BP[k]; Array.isArray(v) ? v.forEach(p => p.end()) : v.end(); }
   IP.forEach(p => p.end()); R3D.chip.end();
-  foesTick(t); coreTick(t, T); playerTick(dt, t); nestTick(t); wiresTick();
+  foesTick(t); coreTick(t, T); playerTick(dt, t); othersTick(dt, t); nestTick(t); wiresTick();
 };
 function beltInst(b, cx, cy, hit, big, e) {
   const BP = R3D.BP, IP = R3D.IP, ry = -b.d * Math.PI / 2, onW = terAt(b.x, b.y) === 1;
@@ -460,8 +463,15 @@ function coreTick(t, T) {
   const cl = R3D.coreLight; cl.position.set(c.x + 2, 2.4, c.y + 2); cl.color.copy(C.accC); cl.intensity = R3D.q.lvl >= 1 ? (1.2 + pw * 2 + lk * 4 + puls) * (1.4 - (W.day ?? 1) * .6) : 0; cl.distance = 10 + pw * 6 + lk * 10;
 }
 function nestTick(t) { if (!R3D.nests) return; R3D.nests.forEach((n, i) => { const g = n.userData.gl; g.scale.setScalar(1 + Math.sin(t * 2.5 + i) * .12); g.material.color.copy(n.userData.gc).multiplyScalar(1.3 + (1 - (W.day ?? 1)) * .8 + (W.nextWave < 10 ? Math.abs(Math.sin(t * 6)) : 0)); }); }
-function playerTick(dt, t) {
-  const P = R3D.pl, p = W.player; if (!P) return; P.grp.visible = !!p && !p.dead && isFinite(p.x) && isFinite(p.y); if (!P.grp.visible) { P.lx = null; return; }
+function playerTick(dt, t) { animPl(R3D.pl, W.player, dt, t); }
+/* coop : les autres joueurs (positions interpolées par coop.js) */
+function othersTick(dt, t) {
+  if (!R3D.ops) return; const seen = new Set();
+  for (const p of W.others || []) { if (!p.on || !p.uid) continue; let M = R3D.ops.get(p.uid); if (!M || M.col !== p.col) { if (M) R3D.scene.remove(M.grp); M = mkPlayer(p.col || '#4fb8ff'); R3D.ops.set(p.uid, M); R3D.scene.add(M.grp); } seen.add(p.uid); animPl(M, p, dt, t); }
+  for (const [u, M] of R3D.ops) if (!seen.has(u)) { M.grp.visible = false; M.lx = null; }
+}
+function animPl(P, p, dt, t) {
+  if (!P) return; P.grp.visible = !!p && !p.dead && isFinite(p.x) && isFinite(p.y); if (!P.grp.visible) { P.lx = null; return; }
   if (P.lx === null) { P.lx = p.x; P.ly = p.y; }
   const dx = p.x - P.lx, dy = p.y - P.ly, d = Math.hypot(dx, dy); P.lx = p.x; P.ly = p.y; const sp = d / Math.max(dt, 1e-3);
   if (d > 1e-4) { const a = Math.atan2(dy, dx); let q = a - P.face; q = Math.atan2(Math.sin(q), Math.cos(q)); P.face += q * Math.min(1, dt * 14); } else if (typeof p.dir === 'number' && P.mv < .05 && p.dir !== P.dir0) { P.dir0 = p.dir; }
@@ -472,7 +482,7 @@ function playerTick(dt, t) {
   P.legs.forEach((l, i) => { l.position.set(0, .36, i ? -.08 : .08); l.rotation.z = i ? sw : -sw; });
   P.arms.forEach((a, i) => { a.position.set(0, .7 + bob, i ? -.21 : .21); a.rotation.z = i ? -sw * .8 : sw * .8; });
   const hurt = p.hpMax ? p.hp / p.hpMax : 1; P.visor.material === R3D.matGlow;
-  P.ring.material.opacity = .25 + (hurt < .35 ? Math.abs(Math.sin(t * 6)) * .4 : 0); P.ring.material.color.setRGB(hurt < .35 ? 1 : 1, hurt < .35 ? .3 : 1, hurt < .35 ? .25 : 1);
+  P.ring.material.opacity = (P.col ? .5 : .25) + (hurt < .35 ? Math.abs(Math.sin(t * 6)) * .4 : 0); if (P.col) { if (hurt < .35) P.ring.material.color.setRGB(1, .3, .25); else P.ring.material.color.set(P.col); } else P.ring.material.color.setRGB(1, hurt < .35 ? .3 : 1, hurt < .35 ? .25 : 1);
 }
 /* câbles entre poteaux électriques (portée du poteau) */
 function wiresTick() {

@@ -143,3 +143,13 @@ body.dead #gl{filter:grayscale(.75) brightness(.8)}
 .craft{display:grid;gap:8px}.craft button{display:grid;grid-template-columns:44px 1fr auto;align-items:center;gap:10px;text-align:left;padding:8px 10px}.craft .it{width:40px;height:40px}.craft b{display:block}.craft small{display:block;font-weight:500;opacity:.8}
 .queue{display:flex;gap:6px;flex-wrap:wrap;align-items:center;min-height:30px}.queue .it{width:28px;height:28px}.queue .it:first-child{outline:2px solid var(--sig);border-radius:8px}
 @media (max-height:520px){#joy{bottom:calc(var(--con,120px) + 8px)!important}body.joy #tip{left:calc(118px + var(--sl));right:auto;width:calc(100% - 118px - 330px - var(--sl))}}
+
+/* coop en ligne */
+.cols{display:flex;gap:10px;flex-wrap:wrap}.cols button{width:44px;height:44px;border-radius:50%;background:var(--c);box-shadow:inset 0 0 0 3px rgba(255,255,255,.55),0 2px 0 rgba(0,0,0,.25)}.cols button.on{box-shadow:inset 0 0 0 3px #fff,0 0 0 3px var(--ink)}
+.join{display:flex;gap:8px}.join input{flex:1;text-transform:uppercase;letter-spacing:.3em;font:800 22px "Unbounded",sans-serif;text-align:center}.join .go{flex:none}
+.lob{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap}.lob .code{display:grid;gap:2px}.lob .code span{font-size:14px;color:var(--ink2);font-weight:500}.lob .code b{font:800 clamp(38px,12vw,54px)/1 "Unbounded",sans-serif;letter-spacing:.08em;color:var(--sig)}
+.lob.sm .code b{font-size:32px}.qr{width:132px;height:132px;background:#fff;border-radius:12px;padding:8px;flex:none}.qr:empty{display:none}.qr img,.qr canvas{width:100%!important;height:100%!important;display:block}.lob.sm .qr{width:104px;height:104px}
+.plist{display:grid;gap:6px}.plist div{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:10px;align-items:center;background:var(--hull2);border-radius:11px;padding:8px 12px;font-size:16px}.plist s{width:18px;height:18px;border-radius:50%;box-shadow:inset 0 0 0 2px rgba(0,0,0,.18)}.plist b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.plist span{font-size:14px;color:var(--ink2);font-weight:500;font-variant-numeric:tabular-nums}.plist .off{opacity:.5}
+#coWait{position:fixed;left:50%;top:32%;transform:translateX(-50%);background:rgba(27,28,34,.94);color:var(--hull);border-radius:14px;padding:9px 16px;display:grid;justify-items:center;gap:1px;z-index:5;pointer-events:none;box-shadow:0 8px 28px rgba(0,0,0,.4)}#coWait b{font:800 16px "Unbounded",sans-serif;color:#ff9c80}#coWait span{font-size:15px}
+#coChip small{font-size:12px;opacity:.8;margin-left:2px}
+@media (max-width:430px){#coChip small{display:none}}

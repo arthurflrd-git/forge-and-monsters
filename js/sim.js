@@ -18,7 +18,7 @@ function newWorld(run, o = {}) {
     inv: new Array(NI).fill(0), made: new Array(NI).fill(0), t: 0, tod: .12 + r() * .25, stage: 0, tech: { drill: 0, mach: 0, belt: 0, pow: 0, dmg: 0, hp: 0 },
     pb: [], cb: [], sec: 0, sat: 1, pgen: CORE_POWER, puse: 0, m: {}, wave: 0, nextWave: 0, spawnQ: [], flow: null, dirty: true,
     we: 'clair', weI: 0, weT: 0, weN: '', launch: -1, over: 0, kills: 0, free: 0, lesson: o.lesson || null, noWaves: !!o.noWaves, r,
-    rich: g.rich, reveal: new Uint8Array(g.N * g.N), revN: 0, wires: [], pdirty: 1, allPow: o.lesson ? 1 : 0, player: null, why: ''
+    rich: g.rich, reveal: new Uint8Array(g.N * g.N), revN: 0, wires: [], pdirty: 1, allPow: o.lesson ? 1 : 0, player: null, why: '', others: [], fid: 0
   };
   W.inv[FER] = 130; W.inv[PLA] = 12; W.inv[CUI] = 10; W.inv[MUN] = 30;
   const st = run.perks.start || 0; W.inv[FER] += 60 * st; W.inv[PLA] += 15 * st;
@@ -61,8 +61,8 @@ const catOf = k => B[k].cat;
 /* ---------- pose et retrait ---------- */
 const at = (x, y) => x < 0 || y < 0 || x >= W.N || y >= W.N ? null : W.grid[y * W.N + x];
 const terAt = (x, y) => x < 0 || y < 0 || x >= W.N || y >= W.N ? 2 : W.ter[y * W.N + x];
-function addB(k, x, y, d = 0, lv = 1) {
-  const D = B[k], b = { id: ID++, k, x, y, s: D.s, d, lv, hp: 1, mhp: 1, ef: 0, st: 0, rr: 0, a: 0, born: W.t };
+function addB(k, x, y, d = 0, lv = 1, id = 0) {
+  if (id >= ID) ID = id + 1; const D = B[k], b = { id: id || ID++, k, x, y, s: D.s, d, lv, hp: 1, mhp: 1, ef: 0, st: 0, rr: 0, a: 0, born: W.t };
   if (BELTLIKE[k]) { b.it = []; b.seen = 0; b.fr = 0; if (k === 'cross') b.ln = [[], [], [], []]; if (k === 'sort') b.f = -1; if (k === 'tun') b.rl = 0; if (k === 'split' || k === 'sort') b.out = 15 & ~(1 << (d + 2) % 4); }
   if (D.r) { b.in = {}; for (const [i] of D.r.in) b.in[i] = 0; b.o = 0; b.pr = 0; b.on = 0; b.miss = -1; }
   if (k === 'drill') { b.o = 0; b.pr = 0; Object.assign(b, drillInfo(x, y)); }
@@ -76,13 +76,17 @@ function addB(k, x, y, d = 0, lv = 1) {
   W.list.push(b); b.mhp = b.hp = W.m.hp ? maxHp(b) : D.hp; W.dirty = true; W.pdirty = 1; W.topo = (W.topo || 0) + 1;
   if (W.reveal) reveal(x + D.s / 2, y + D.s / 2, FOG_R);
   if (W.player && !BELTLIKE[k]) unstick(b);
+  if (W.nl) W.nl.t.add(b);
   return b;
 }
 function removeB(b) {
   /* on ne vide que les cases qui pointent encore vers ce bâtiment (voir fits plus bas) */
   for (let j = 0; j < b.s; j++) for (let i = 0; i < b.s; i++) { const n = (b.y + j) * W.N + b.x + i; if (W.grid[n] === b) W.grid[n] = null; }
   const n = W.list.indexOf(b); if (n >= 0) W.list.splice(n, 1); b.dead = 1; W.dirty = true; W.pdirty = 1; W.topo = (W.topo || 0) + 1;
+  if (W.nl) W.nl.rm.push(b);
 }
+/* coop : signale à l'hôte qu'un réglage du bâtiment a changé (sens, filtre, sorties…) */
+const touchB = b => { if (W.nl && b) W.nl.t.add(b); };
 /* l'empreinte entière est-elle libre et constructible ?
    CAUSE DES CONVOYEURS BLOQUÉS : rebuildGhosts (bouton clé) et undo ne vérifiaient que la case en haut à gauche.
    Une machine 2×2 détruite puis relevée écrasait dans W.grid les convoyeurs posés entre-temps sur ses trois autres cases.
@@ -151,14 +155,21 @@ function undo() {
   for (const o of ops.reverse()) {
     if (o.t === 'add') { const b = o.b; if (!b.dead) { pay(costOf(b.k), -1); refund(b); removeB(b); } }
     else if (o.t === 'del') { const s = o.s; if (fits(s.k, s.x, s.y) && canPay(costOf(s.k))) { pay(costOf(s.k)); restore(addB(s.k, s.x, s.y, s.d, s.lv), s); } }
-    else if (o.t === 'dir') { if (!o.b.dead) { o.b.d = o.d; W.dirty = true; } }
-    else if (o.t === 'fr') { if (!o.b.dead) o.b.fr = o.v; }
-    else if (o.t === 'out') { if (!o.b.dead) o.b.out = o.v; }
+    else if (o.t === 'dir') { if (!o.b.dead) { o.b.d = o.d; W.dirty = true; touchB(o.b); } }
+    else if (o.t === 'fr') { if (!o.b.dead) { o.b.fr = o.v; touchB(o.b); } }
+    else if (o.t === 'out') { if (!o.b.dead) { o.b.out = o.v; touchB(o.b); } }
+    else if (o.t === 'cfg') { if (!o.b.dead) { o.b[o.f] = o.v; touchB(o.b); } }
   }
   return true;
 }
-function upgrade(b) { if (!b || b.dead || b.lv >= 3) return false; const c = upCost(b); if (!canPay(c)) return false; pay(c); b.lv++; b.mhp = maxHp(b); b.hp = b.mhp; W.pdirty = 1; W.fx.push({ t: 'up', x: b.x + b.s / 2, y: b.y + b.s / 2, s: b.s }); return true; }
+function upgrade(b) { if (!b || b.dead || b.lv >= 3) return false; const c = upCost(b); if (!canPay(c)) return false; pay(c); b.lv++; b.mhp = maxHp(b); b.hp = b.mhp; W.pdirty = 1; touchB(b); W.fx.push({ t: 'up', x: b.x + b.s / 2, y: b.y + b.s / 2, s: b.s }); return true; }
 function research(k) { const c = techCost(k); if (!canPay(c)) return false; pay(c); W.tech[k]++; refreshMods(); if (k === 'hp') for (const b of W.list) { const m = maxHp(b); b.hp *= m / b.mhp; b.mhp = m; } return true; }
+/* réglages d'un bâtiment (passent par ici pour pouvoir être relayés en coop) */
+function turnBelt(b) { if (!b || b.dead || b.k !== 'belt') return false; pushUndo([{ t: 'dir', b, d: b.d }]); b.d = (b.d + 1) % 4; W.dirty = true; touchB(b); return true; }
+function turnB(b) { if (!b || b.dead || !B[b.k].dir) return false; const o = b.out; b.d = (b.d + 1) % 4; if (o !== undefined) b.out = ((o << 1) | (o >> 3)) & 15; W.dirty = true; touchB(b); return true; }
+function setF(b, v) { if (!b || b.dead || b.f === undefined) return false; v = +v; b.f = b.f === v ? -1 : v; if (b.k === 'unload') b.rv = defRv(b.f); touchB(b); return true; }
+function setRv(b, v) { if (!b || b.dead || b.k !== 'unload') return false; b.rv = +v || 0; touchB(b); return true; }
+function togOut(b, d) { if (!b || b.dead || b.out === undefined) return false; b.out ^= 1 << (d & 3); touchB(b); return true; }
 function rebuildGhosts() {
   let n = 0; const ops = []; for (const g of W.ghosts.slice()) { if (!B[g.k] || !fits(g.k, g.x, g.y) || !canPay(costOf(g.k))) continue; pay(costOf(g.k)); const b = restore(addB(g.k, g.x, g.y, g.d, g.lv), g); ops.push({ t: 'add', b }); W.fx.push({ t: 'place', x: g.x + b.s / 2, y: g.y + b.s / 2, s: b.s }); W.ghosts.splice(W.ghosts.indexOf(g), 1); n++; }
   pushUndo(ops); return n;
@@ -228,10 +239,10 @@ function buildBelt(plan, rot = 0) {
     const o = at(p.x, p.y);
     if (p.op === 'new') { if (o) continue; pay(costOf('belt')); const b = addB('belt', p.x, p.y, p.d < 0 ? rot : p.d); if (p.fr >= 0) b.fr = 1 << p.fr; ops.push({ t: 'add', b }); W.fx.push({ t: 'belt', x: p.x + .5, y: p.y + .5 }); }
     else if (p.op === 'tin' || p.op === 'tout') { if (o) continue; pay(costOf('tun')); const b = addB('tun', p.x, p.y, p.d); b.rl = p.op === 'tout' ? 1 : 0; if (p.fr >= 0) b.fr = 1 << p.fr; ops.push({ t: 'add', b }); }
-    else if (p.op === 'turn') { ops.push({ t: 'dir', b: o, d: o.d }); o.d = p.d; W.dirty = true; }
+    else if (p.op === 'turn') { ops.push({ t: 'dir', b: o, d: o.d }); o.d = p.d; W.dirty = true; touchB(o); }
     else if (o && ((p.op === 'cross' && o.k !== 'cross') || p.op === 'split')) { ops.push({ t: 'del', s: snap(o) }); pay(costOf('belt'), -1); removeB(o); pay(costOf(p.op)); const b = addB(p.op, p.x, p.y, o.d); moveItems(o, b); if (p.op === 'split') b.out = 1 << o.d | 1 << p.br; ops.push({ t: 'add', b }); }
-    else if (p.op === 'link') { ops.push({ t: 'fr', b: o, v: o.fr }); o.fr |= 1 << p.fr; }
-    else if (p.op === 'open') { ops.push({ t: 'out', b: o, v: o.out }); o.out |= 1 << p.br; }
+    else if (p.op === 'link') { ops.push({ t: 'fr', b: o, v: o.fr }); o.fr |= 1 << p.fr; touchB(o); }
+    else if (p.op === 'open') { ops.push({ t: 'out', b: o, v: o.out }); o.out |= 1 << p.br; touchB(o); }
   }
   pushUndo(ops); return true;
 }
@@ -396,11 +407,11 @@ function stepPower() {
 }
 
 /* ---------- défense ---------- */
-function hitFoe(f, d) { f.hp -= d; f.fl = .12; if (f.hp <= 0 && !f.dead) { f.dead = 1; W.kills++; W.run.kills++; W.fx.push({ t: 'kill', x: f.x, y: f.y, r: f.r }); } }
+function hitFoe(f, d) { f.fl = .12; if (W.net === 'guest') return; f.hp -= d; if (f.hp <= 0 && !f.dead) { f.dead = 1; W.kills++; W.run.kills++; W.fx.push({ t: 'kill', x: f.x, y: f.y, r: f.r }); } }
 function hurt(b, d) {
-  if (b.dead) return; b.hp -= d * W.m.frag; b.hit = .2; if (b.hp > 0) return;
+  if (b.dead) return; b.hit = .2; if (W.net === 'guest') return; b.hp -= d * W.m.frag; if (b.hp > 0) return;
   W.fx.push({ t: 'boom', x: b.x + b.s / 2, y: b.y + b.s / 2, s: b.s });
-  if (b.k === 'core') { b.dead = 1; W.over = -1; return; } W.ghosts.push(snap(b)); if (W.ghosts.length > 80) W.ghosts.shift(); removeB(b);
+  if (b.k === 'core') { b.dead = 1; W.over = -1; return; } W.ghosts.push(snap(b)); if (W.ghosts.length > 80) W.ghosts.shift(); b.boom = 1; removeB(b);
 }
 function target(x, y, r) { let best = null, bd = 1e9; const c = W.core; for (const f of W.foes) { if (f.dead) continue; const d = Math.hypot(f.x - x, f.y - y); if (d > r + f.r) continue; const s = Math.hypot(f.x - c.x - 2, f.y - c.y - 2) + d * .3; if (s < bd) { bd = s; best = f; } } return best; }
 function turnTo(b, f, dt, sp) { let a = Math.atan2(f.y - b.y - b.s / 2, f.x - b.x - b.s / 2) - b.a; a = Math.atan2(Math.sin(a), Math.cos(a)); b.a += clamp(a, -sp * dt, sp * dt); return Math.abs(a) < .35; }
@@ -460,11 +471,15 @@ function craft(i) {
   if (!k || (!W.lesson && !unlocked(k)) || p.cq.length >= 20) return false; const c = {}; for (const [j, n] of B[k].r.in) c[j] = n; if (!canPay(c)) return false;
   pay(c); p.cq.push({ i, t: HAND[i], T: HAND[i] }); return true;
 }
-function hurtP(d) { const p = W.player; if (!p || p.dead) return; p.hp -= d; p.hitT = W.t; p.hit = .2; if (p.hp <= 0) { p.hp = 0; p.dead = 1; p.respawn = PLAYER.respawn; p.cq.forEach(q => { const k = Object.keys(B).find(z => B[z].r?.out === q.i); for (const [j, n] of B[k].r.in) W.inv[j] += n; }); p.cq = []; W.fx.push({ t: 'pdie', x: p.x, y: p.y }); } }
-function stepPlayer(dt) {
-  const p = W.player; if (!p) return; if (!isFinite(p.x) || !isFinite(p.y)) [p.x, p.y] = spawnAt();
-  p.hit = Math.max(0, (p.hit || 0) - dt); p.mt = Math.max(0, p.mt - dt);
-  if (p.dead) { p.respawn -= dt; if (p.respawn <= 0) { [p.x, p.y] = spawnAt(); p.dead = 0; p.respawn = 0; p.hp = p.hpMax; p.hitT = -99; reveal(p.x, p.y, FOG_R); W.fx.push({ t: 'prespawn', x: p.x, y: p.y }); } return; }
+/* tous les personnages présents (coop : W.others = joueurs distants connectés) */
+const allPl = () => W.others && W.others.length ? [W.player].concat(W.others.filter(o => o.on)) : [W.player];
+function hurtP(d, p = W.player) { if (!p || p.dead) return; p.hit = .2; if (W.net === 'guest') return; p.hp -= d; p.hitT = W.t; if (p.hp <= 0) { p.hp = 0; p.dead = 1; p.respawn = PLAYER.respawn; p.cq.forEach(q => { const k = Object.keys(B).find(z => B[z].r?.out === q.i); for (const [j, n] of B[k].r.in) W.inv[j] += n; }); p.cq = []; W.fx.push({ t: 'pdie', x: p.x, y: p.y }); } }
+function stepPlayer(dt, p = W.player) {
+  if (!p) return; if (!isFinite(p.x) || !isFinite(p.y)) [p.x, p.y] = spawnAt();
+  p.hit = Math.max(0, (p.hit || 0) - dt); p.mt = Math.max(0, p.mt - dt); const g = W.net === 'guest';
+  /* coop, invité : vie, mort et fabrication sont décidées par l'hôte ; ici seulement l'affichage et le tir (sans dégâts) */
+  if (p.dead) { p.respawn -= dt; if (g) { p.respawn = Math.max(.1, p.respawn); return; } if (p.respawn <= 0) { [p.x, p.y] = spawnAt(); p.dead = 0; p.respawn = 0; p.hp = p.hpMax; p.hitT = -99; p.life = (p.life || 0) + 1; reveal(p.x, p.y, FOG_R); W.fx.push({ t: 'prespawn', x: p.x, y: p.y }); } return; }
+  if (g) { p.cd -= dt; if (p.cd <= 0 && W.foes.length) { let f = null, bd = PLAYER.rng; for (const o of W.foes) { const d = Math.hypot(o.x - p.x, o.y - p.y) - o.r; if (d < bd) { bd = d; f = o; } } if (f) { p.cd = PLAYER.cd; p.aim = Math.atan2(f.y - p.y, f.x - p.x); W.shots.push({ x: p.x, y: p.y, f, d: 0, v: 16, c: 3 }); W.fx.push({ t: 'pgun', x: p.x, y: p.y }); } } return; }
   if (W.t - p.hitT > PLAYER.regenWait && p.hp < p.hpMax) p.hp = Math.min(p.hpMax, p.hp + PLAYER.regen * dt);
   if (p.cq.length) { const q = p.cq[0]; q.t -= dt; if (q.t <= 0) { p.cq.shift(); W.inv[q.i]++; stat(W.pb, q.i, 1); W.fx.push({ t: 'craft', x: p.x, y: p.y, i: q.i }); } }
   /* arme de poing : tire seul sur l'ennemi le plus proche */
@@ -489,7 +504,7 @@ function computeFlow() {
 }
 function spawnFoe(role, nest, boss) {
   const R = ROLES[boss ? 'boss' : role], L = W.run.lvl, hpk = (1 + WAVE.hpWave * Math.max(0, W.wave - 1)) * (1 + WAVE.hpLvl * (L - 1)), k = BIOMES[W.biome].foes[boss ? 'ta' : role];
-  const f = { k, role: boss ? 'boss' : role, x: nest.x + .5 + (Math.random() - .5) * 1.6, y: nest.y + .5 + (Math.random() - .5) * 1.6, hp: R.hp * hpk, mhp: R.hp * hpk, r: R.r, a: 0, cd: 0, ph: Math.random() * 6, off: (Math.random() - .5) * .5, fl: 0 }; W.foes.push(f); return f;
+  const f = { id: W.fid = (W.fid || 0) + 1, k, role: boss ? 'boss' : role, x: nest.x + .5 + (Math.random() - .5) * 1.6, y: nest.y + .5 + (Math.random() - .5) * 1.6, hp: R.hp * hpk, mhp: R.hp * hpk, r: R.r, a: 0, cd: 0, ph: Math.random() * 6, off: (Math.random() - .5) * .5, fl: 0 }; W.foes.push(f); return f;
 }
 function planWave(n) {
   const L = W.run.lvl, out = []; let bud = (WAVE.b0 + n * WAVE.bn + Math.pow(n, 1.55) * WAVE.bp) * (1 + WAVE.bLvl * (L - 1));
@@ -502,11 +517,13 @@ function stepFoes(dt) {
   /* champ de trajets (≈5 ms sur 160×160) : au plus une fois par seconde pendant une vague, toutes les 3 s sinon */
   if (!W.flow || (W.dirty && W.sec !== W.fs && (W.foes.length || W.spawnQ.length || W.sec - W.fs >= 3))) { computeFlow(); W.fs = W.sec; }
   for (let i = W.spawnQ.length - 1; i >= 0; i--) { const q = W.spawnQ[i]; q.t -= dt; if (q.t <= 0) { const n = W.nests[q.n] || W.nests[0]; if (n) spawnFoe(q.r, n, q.boss); W.spawnQ.splice(i, 1); } }
-  const N = W.N, F = W.flow, core = W.core, cx = core.x + 2, cy = core.y + 2, pl = W.player && !W.player.dead ? W.player : null;
+  const N = W.N, F = W.flow, core = W.core, cx = core.x + 2, cy = core.y + 2, PL = allPl().filter(p => p && !p.dead);
   for (const f of W.foes) {
     const R = ROLES[f.role], sp = R.sp * W.m.foe * dt; f.cd -= dt; f.fl = Math.max(0, f.fl - dt); let tg = null, gx = cx, gy = cy, mv = 1, tp = null;
     /* le personnage attire les ennemis qui passent à moins de 6 cases (ils le lâchent au-delà de 9) */
-    let dp = 1e9; if (pl) { dp = Math.hypot(pl.x - f.x, pl.y - f.y); if (dp < PLAYER.aggro) f.ch = 1; else if (dp > PLAYER.lose) f.ch = 0; } else f.ch = 0;
+    /* coop : l'ennemi poursuit le personnage le plus proche */
+    let dp = 1e9, pl = null; for (const q of PL) { const d = Math.hypot(q.x - f.x, q.y - f.y); if (d < dp) { dp = d; pl = q; } }
+    if (pl) { if (dp < PLAYER.aggro) f.ch = 1; else if (dp > PLAYER.lose) f.ch = 0; } else f.ch = 0;
     if (f.ch) {
       const reach = R.rng || f.r + PLAYER.r + .3;
       if (dp <= reach) { tp = pl; mv = 0; }
@@ -527,16 +544,32 @@ function stepFoes(dt) {
     if (mv) { const dx = gx - f.x, dy = gy - f.y, d = Math.hypot(dx, dy) || 1; f.x += dx / d * Math.min(sp, d); f.y += dy / d * Math.min(sp, d); let a = Math.atan2(dy, dx) - f.a; a = Math.atan2(Math.sin(a), Math.cos(a)); f.a += a * Math.min(1, dt * 8); f.ph += dt * R.sp * 7; }
     else if (tp) { let a = Math.atan2(tp.y - f.y, tp.x - f.x) - f.a; a = Math.atan2(Math.sin(a), Math.cos(a)); f.a += a * Math.min(1, dt * 8); }
     else if (tg) { let a = Math.atan2(tg.y + tg.s / 2 - f.y, tg.x + tg.s / 2 - f.x) - f.a; a = Math.atan2(Math.sin(a), Math.cos(a)); f.a += a * Math.min(1, dt * 8); }
-    if ((tg || tp) && f.cd <= 0) { f.cd = R.cd; f.at = 1; const dm = R.dmg * (1 + .06 * (W.run.lvl - 1)); if (R.rng && !R.fly) { W.shots.push(tp ? { x: f.x, y: f.y, p: 1, d: dm, v: 7, c: 2 } : { x: f.x, y: f.y, b: tg, d: dm, v: 7, c: 2 }); } else { if (tp) hurtP(dm); else hurt(tg, dm); W.fx.push({ t: 'bite', x: f.x + Math.cos(f.a) * f.r, y: f.y + Math.sin(f.a) * f.r }); } }
+    if ((tg || tp) && f.cd <= 0) { f.cd = R.cd; f.at = 1; const dm = R.dmg * (1 + .06 * (W.run.lvl - 1)); if (R.rng && !R.fly) { W.shots.push(tp ? { x: f.x, y: f.y, p: tp, d: dm, v: 7, c: 2 } : { x: f.x, y: f.y, b: tg, d: dm, v: 7, c: 2 }); } else { if (tp) hurtP(dm, tp); else hurt(tg, dm); W.fx.push({ t: 'bite', x: f.x + Math.cos(f.a) * f.r, y: f.y + Math.sin(f.a) * f.r }); } }
     f.at = Math.max(0, (f.at || 0) - dt * 4);
   }
   /* écartement léger pour éviter l'empilement */
   const A = W.foes; for (let i = 0; i < A.length; i++) for (let j = i + 1; j < A.length; j++) { const p = A[i], q = A[j], dx = q.x - p.x, dy = q.y - p.y, m = (p.r + q.r) * .8; if (Math.abs(dx) > m || Math.abs(dy) > m) continue; const d = Math.hypot(dx, dy) || .01; if (d < m) { const u = (m - d) * .12 / d; const mvp = (o, sx, sy) => { const X = o.x + sx, Y = o.y + sy; if (ROLES[o.role].fly || terAt(Math.floor(X), Math.floor(Y)) === 0) { o.x = X; o.y = Y; } }; mvp(p, -dx * u, -dy * u); mvp(q, dx * u, dy * u); } }
-  for (let i = W.shots.length - 1; i >= 0; i--) {
-    const s = W.shots[i], t = s.f || s.b || (s.p ? W.player : null); if (!t || t.dead) { W.shots.splice(i, 1); continue; } const X = s.b ? t.x + t.s / 2 : t.x, Y = s.b ? t.y + t.s / 2 : t.y, dx = X - s.x, dy = Y - s.y, d = Math.hypot(dx, dy), v = s.v * dt; s.a = Math.atan2(dy, dx);
-    if (d <= v + .15) { if (s.f) hitFoe(t, s.d); else if (s.p) hurtP(s.d); else hurt(t, s.d); W.fx.push({ t: 'hit', x: X, y: Y, c: s.c }); W.shots.splice(i, 1); } else { s.x += dx / d * v; s.y += dy / d * v; }
-  }
+  stepShots(dt);
   if (W.foes.some(f => f.dead)) W.foes = W.foes.filter(f => !f.dead);
+}
+function stepShots(dt) {
+  for (let i = W.shots.length - 1; i >= 0; i--) {
+    const s = W.shots[i], t = s.f || s.b || (s.p ? (s.p === 1 ? W.player : s.p) : null); if (!t || t.dead || (s.f && s.f.gone)) { W.shots.splice(i, 1); continue; } const X = s.b ? t.x + t.s / 2 : t.x, Y = s.b ? t.y + t.s / 2 : t.y, dx = X - s.x, dy = Y - s.y, d = Math.hypot(dx, dy), v = s.v * dt; s.a = Math.atan2(dy, dx);
+    if (d <= v + .15) { if (s.f) hitFoe(t, s.d); else if (s.p) hurtP(s.d, t); else hurt(t, s.d); W.fx.push({ t: 'hit', x: X, y: Y, c: s.c }); W.shots.splice(i, 1); } else { s.x += dx / d * v; s.y += dy / d * v; }
+  }
+}
+/* coop, invité : les ennemis sont des marionnettes ; leur position arrive de l'hôte (tx, ty) et on glisse vers elle */
+function guestFoes(dt) {
+  if (!W.flow || (W.dirty && W.sec - (W.fs || 0) >= 2)) { computeFlow(); W.fs = W.sec; }
+  const k = Math.min(1, dt * 10);
+  for (const f of W.foes) {
+    const R = ROLES[f.role] || ROLES.sw, dx = f.tx - f.x, dy = f.ty - f.y, d = Math.hypot(dx, dy);
+    if (d > 6) { f.x = f.tx; f.y = f.ty; } else { f.x += dx * k; f.y += dy * k; }
+    if (d > .02) { let a = Math.atan2(dy, dx) - f.a; a = Math.atan2(Math.sin(a), Math.cos(a)); f.a += a * Math.min(1, dt * 8); f.ph += dt * R.sp * 7; }
+    else if (f.ta !== undefined) { let a = f.ta - f.a; a = Math.atan2(Math.sin(a), Math.cos(a)); f.a += a * Math.min(1, dt * 8); }
+    f.fl = Math.max(0, f.fl - dt); f.at = Math.max(0, (f.at || 0) - dt * 4);
+  }
+  stepShots(dt);
 }
 
 /* ---------- météo, étages, boucle ---------- */
@@ -557,11 +590,13 @@ function doStage() {
    son minerai. On ne garde que ce qui est passé depuis les 10 dernières secondes. */
 function forget() { for (const b of W.list) if (b.it) { let m = 0; for (const t of b.it) m |= 1 << t.i; b.seen = m | (b.seen2 || 0); b.seen2 = m; } }
 function tick() {
-  if (W.over) return; const dt = DT; W.t += dt; W.tod = (W.tod + dt / CYCLE) % 1;
+  if (W.over) return; const dt = DT, g = W.net === 'guest'; W.t += dt; W.tod = (W.tod + dt / CYCLE) % 1;
   const s = Math.floor(W.t); if (s !== W.sec) { W.sec = s; W.pb[s % 30] = null; W.cb[s % 30] = null; refreshMods(); if (s % 10 === 0) forget(); }
-  stepWeather(dt); stepPower(); const L = W.list; for (let i = 0; i < L.length; i++) { const b = L[i]; if (b.hit) b.hit = Math.max(0, b.hit - dt); stepB(b, dt); }
+  if (!g) stepWeather(dt); stepPower(); const L = W.list; for (let i = 0; i < L.length; i++) { const b = L[i]; if (b.hit) b.hit = Math.max(0, b.hit - dt); stepB(b, dt); }
+  /* coop, invité : vagues, ennemis, météo et fin de partie viennent de l'hôte */
+  if (g) { W.nextWave -= dt; guestFoes(dt); stepPlayer(dt); if (W.fx.length > 200) W.fx.splice(0, W.fx.length - 200); return; }
   if (!W.noWaves) { W.nextWave -= dt; if (W.nextWave <= 0) { callWave(); if (W.launch > 0) W.nextWave = 14; } }
-  stepFoes(dt); stepPlayer(dt);
+  stepFoes(dt); stepPlayer(dt); for (const o of W.others) if (o.on) stepPlayer(dt, o);
   if (W.launch > 0 && !W.over) { W.launch -= dt; if (W.launch <= 0) { W.launch = 0; if (!W.free) W.over = 1; } }
   if (W.fx.length > 200) W.fx.splice(0, W.fx.length - 200);
 }
@@ -589,18 +624,20 @@ function diagnose() {
    loadState accepte aussi les sauvegardes v1 (carte 52×52 recréée par l'ancien générateur, énergie partout, carte révélée). */
 const rle = A => { const o = []; let v = 0, n = 0; for (let i = 0; i < A.length; i++) { if (A[i] === v) n++; else { o.push(n); v = A[i]; n = 1; } } o.push(n); return o.join(','); };
 const unrle = (s, A) => { let i = 0, v = 0; for (const n of String(s).split(',')) { const k = +n || 0; if (v) A.fill(1, i, Math.min(A.length, i + k)); i += k; v ^= 1; } return A; };
-function saveState() {
+function saveState(net) {
   const L = W.list.filter(b => b.k !== 'core').map(b => {
     const o = [b.k, b.x, b.y, b.d, b.lv, Math.round(b.hp), b.k === 'unload' ? [b.f, b.rv] : b.out !== undefined ? [b.f, 0, b.out] : b.f ?? null];
     if (b.fr) o[8] = b.fr; if (b.rl) o[9] = b.rl; if (b.it?.length) o[7] = b.it.map(i => [i.i, +i.p.toFixed(2), i.e]); if (b.in) o[7] = [b.in, b.o];
     const x = {}; if (b.c && b.n) x.c = b.c.slice(); if (b.k === 'gun') x.am = b.am; if (b.k === 'arm' && b.h >= 0) x.h = b.h; if (b.ln && b.ln.some(l => l.length)) x.ln = b.ln.map(l => l.map(i => [i.i, +i.p.toFixed(2)])); if (b.k === 'drill' && b.o) x.o = b.o; if (b.k === 'gener' && b.fuel) x.fu = b.fuel;
-    if (Object.keys(x).length) o[10] = x; return o;
+    if (Object.keys(x).length) o[10] = x; if (net) { o[11] = b.id; if (b.in) o[12] = [+b.pr.toFixed(3), b.on]; else if (b.k === 'drill') o[12] = [+b.pr.toFixed(3)]; } return o;
   });
   const p = W.player;
   const s = { v: 2, N: W.N, run: W.run, biome: W.biome, t: W.t, tod: W.tod, stage: W.stage, tech: W.tech, inv: W.inv, made: W.made, wave: W.wave, nextWave: W.nextWave, we: W.we, weT: W.weT, launch: W.launch, kills: W.kills, free: W.free, splits: W.splits, core: W.core.hp, L };
   if (p) s.player = [+p.x.toFixed(2), +p.y.toFixed(2), Math.round(p.hp), p.dead ? 1 : 0, +(p.respawn || 0).toFixed(1)];
   s.reveal = rle(W.reveal);
-  s.foes = W.foes.map(f => [f.role, +f.x.toFixed(1), +f.y.toFixed(1), Math.round(f.hp), Math.round(f.mhp)]); return s;
+  s.foes = W.foes.map(f => [f.role, +f.x.toFixed(1), +f.y.toFixed(1), Math.round(f.hp), Math.round(f.mhp), f.id]);
+  if (net) { s.cid = W.core.id; s.fid = W.fid; s.ghosts = W.ghosts; s.mets = W.mets || null; s.weN = W.weN; s.weI = W.weI; }
+  return s;
 }
 function loadState(s) {
   if (!s || typeof s !== 'object' || !s.run || typeof s.run !== 'object') throw new Error('Sauvegarde illisible');
@@ -615,7 +652,7 @@ function loadState(s) {
   for (const o of Array.isArray(s.L) ? s.L : []) {
     try {
       if (!Array.isArray(o) || !B[o[0]] || o[0] === 'core' || !fits(o[0], o[1], o[2])) continue;
-      const b = addB(o[0], o[1], o[2], o[3] & 3, clamp(o[4] | 0, 1, 3)); b.hp = Math.min(b.mhp, +o[5] || b.mhp);
+      const b = addB(o[0], o[1], o[2], o[3] & 3, clamp(o[4] | 0, 1, 3), o[11] > 0 ? o[11] | 0 : 0); b.hp = Math.min(b.mhp, +o[5] || b.mhp); if (Array.isArray(o[12])) { b.pr = +o[12][0] || 0; if (b.in) b.on = o[12][1] ? 1 : 0; }
       if (Array.isArray(o[6])) { if (o[6][0] !== null && o[6][0] !== undefined) b.f = o[6][0]; if (b.k === 'unload') b.rv = o[6][1]; if (o[6][2] !== undefined) b.out = o[6][2]; } else if (o[6] !== null && o[6] !== undefined) b.f = o[6];
       if (o[7]) { if (b.it && !b.ln) { b.it = o[7].map(i => ({ i: i[0], p: clamp(+i[1] || 0, 0, 1), e: i[2], v: 0 })).sort((a, c) => c.p - a.p); for (let j = 1; j < b.it.length; j++) b.it[j].p = Math.min(b.it[j].p, Math.max(0, b.it[j - 1].p - GAP)); for (const i of b.it) b.seen |= 1 << i.i; } else if (b.in) { for (const i in b.in) b.in[i] = +o[7][0]?.[i] || 0; b.o = +o[7][1] || 0; } }
       if (o[8]) b.fr = o[8]; if (o[9]) b.rl = o[9]; b.born = -99;
@@ -623,7 +660,8 @@ function loadState(s) {
     } catch (e) { }
   }
   W.core.mhp = maxHp(W.core); W.core.hp = clamp(+s.core || W.core.mhp, 1, W.core.mhp);
-  for (const f of Array.isArray(s.foes) ? s.foes : []) { if (!ROLES[f[0]]) continue; const q = spawnFoe(f[0] === 'boss' ? 'ta' : f[0], { x: f[1], y: f[2] }, f[0] === 'boss'); q.x = f[1]; q.y = f[2]; q.hp = f[3]; q.mhp = f[4]; }
+  for (const f of Array.isArray(s.foes) ? s.foes : []) { if (!ROLES[f[0]]) continue; const q = spawnFoe(f[0] === 'boss' ? 'ta' : f[0], { x: f[1], y: f[2] }, f[0] === 'boss'); q.x = f[1]; q.y = f[2]; q.hp = f[3]; q.mhp = f[4]; if (f[5] > 0) q.id = f[5]; }
+  if (s.cid > 0) { W.core.id = s.cid; if (s.cid >= ID) ID = s.cid + 1; } if (s.fid > 0) W.fid = Math.max(W.fid, s.fid); if (Array.isArray(s.ghosts)) W.ghosts = s.ghosts.filter(g => g && B[g.k]); if (s.weN !== undefined) { W.weN = s.weN || ''; W.weI = +s.weI || 0; }
   if (v >= 2 && s.reveal) unrle(s.reveal, W.reveal);
   const pp = s.player; if (Array.isArray(pp) && isFinite(pp[0]) && isFinite(pp[1])) { const p = W.player; p.x = clamp(+pp[0], .3, W.N - .3); p.y = clamp(+pp[1], .3, W.N - .3); p.hp = clamp(+pp[2] || p.hpMax, 0, p.hpMax); p.dead = pp[3] ? 1 : 0; p.respawn = p.dead ? Math.max(.1, +pp[4] || PLAYER.respawn) : 0; }
   reveal(W.player.x, W.player.y, FOG_R); W.pdirty = 1; W.fx = []; return W;

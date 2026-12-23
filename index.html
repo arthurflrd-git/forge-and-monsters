@@ -23,6 +23,7 @@
     <button class="chip" id="powChip" data-a="stats" aria-label="Énergie"><i data-i="bolt"></i><b id="pow"></b></button>
     <button class="chip" id="weChip" data-a="weather" aria-label="Météo"><i id="weI" data-i="sun"></i></button>
     <button class="chip" id="waChip" data-a="wave" aria-label="Prochaine vague"><i data-i="alert"></i><b id="wave"></b></button>
+    <button class="chip" id="coChip" data-a="pause" hidden aria-label="Joueurs de la partie coop"><i data-i="users"></i><b id="coN"></b><small id="coP"></small></button>
   </div>
   <div class="row s" id="stage"><div class="st"><span id="stName"></span><div id="stNeed"></div></div><button id="stGo" data-a="stage" hidden>Assembler</button></div>
   <div class="inv" id="inv"></div>
@@ -46,6 +47,7 @@
   <div class="tray" id="tray"></div>
 </footer>
 
+<div id="coWait" hidden><b>Pause</b><span>L’hôte a mis la partie en pause.</span></div>
 <div id="down" hidden><b>Tu es à terre</b><span>Retour au noyau dans <em id="downT">5</em> s. L’usine continue sans toi.</span></div>
 <section id="sheet" hidden></section>
 <div id="toasts" aria-live="polite"></div>
@@ -57,6 +59,7 @@
 <script src="js/data.js"></script>
 <script src="js/world.js"></script>
 <script src="js/sim.js"></script>
+<script src="js/coop.js"></script>
 <script src="js/art.js"></script>
 <script src="js/packs.js"></script>
 <script src="js/render.js"></script>
@@ -67,6 +70,7 @@
 <script src="js/r3d/terrain.js"></script>
 <script src="js/r3d/models.js"></script>
 <script src="js/r3d/dyn.js"></script>
+<script src="js/net.js"></script>
 <script src="js/main.js"></script>
 </body>
 </html>

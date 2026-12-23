@@ -17,6 +17,8 @@
       icon: I('#FF8A3D', '<path d="M10 17h22c0 4 3 6 7 6v3c-5 0-8 2-9 5H18c-1-3-4-5-8-5z" fill="#2B2F3A" stroke="#1E1A3A" stroke-width="2"/><path d="M19 31h10v5H19zM14 36h20" stroke="#1E1A3A" stroke-width="2.6" fill="#2B2F3A"/><path d="M33 10l-3 5M37 12l-5 4M27 9l1 5" stroke="#FFD23F" stroke-width="2.4" stroke-linecap="round"/>') },
     { id: 'carre', name: 'Carré Magique', tag: 'Mains de poker, charmes et combos', url: BASE + 'fete-de-poche/carre/', path: '/fete-de-poche/carre/',
       icon: I('#127A52', '<rect x="13" y="9" width="22" height="30" rx="3.5" fill="#FFF8E8" stroke="#1E1A3A" stroke-width="2.4" transform="rotate(-8 24 24)"/><path d="M24 16l5 8-5 8-5-8z" fill="#E0313E" stroke="#1E1A3A" stroke-width="1.6"/><path d="M36 8l1.3 3 3 1.3-3 1.3L36 17l-1.3-3-3-1.3 3-1.3z" fill="#FFD23F" stroke="#1E1A3A" stroke-width="1.2"/>') },
+    { id: 'beton', name: 'Grand Thune City', tag: 'Ville ouverte, planques et usines à cash', url: BASE + 'fete-de-poche/gtc/', path: '/fete-de-poche/gtc/',
+      icon: I('#FF3D7F', '<path d="M8 38V22h7v16M17 38V12h9v26M28 38V18h8v20M37 38V26h4v12" fill="#2A1B5C" stroke="#1E1A3A" stroke-width="1.8"/><path d="M20 16h3M20 21h3M20 26h3M31 22h2M31 27h2" stroke="#FFD23F" stroke-width="1.8"/><rect x="9" y="31" width="20" height="10" rx="2" fill="#2EE6A8" stroke="#1E1A3A" stroke-width="2"/><circle cx="19" cy="36" r="2.6" fill="none" stroke="#1E1A3A" stroke-width="1.6"/>') },
     { id: 'portes', name: 'Mille Portes', tag: 'Un manoir qui change chaque jour', url: BASE + 'fete-de-poche/portes/', path: '/fete-de-poche/portes/',
       icon: I('#1F2E5C', '<path d="M15 39V20a9 9 0 0 1 18 0v19z" fill="#C8963E" stroke="#1E1A3A" stroke-width="2.4"/><path d="M19 39V21a5 5 0 0 1 10 0v18z" fill="#3A2A1A"/><circle cx="26.5" cy="30" r="1.8" fill="#FFD23F"/><path d="M11 39h26" stroke="#1E1A3A" stroke-width="2.6"/><circle cx="36" cy="11" r="2" fill="#FFF4E0"/>') }
   ];
@@ -29,6 +31,7 @@
     var p = decodeURIComponent(location.pathname).toLowerCase();
     if (p.indexOf('/carre/') >= 0) return 'carre';
     if (p.indexOf('/portes/') >= 0) return 'portes';
+    if (p.indexOf('/gtc/') >= 0) return 'beton';
     if (p.indexOf('forge') >= 0) return 'forge';
     return 'fete';
   }

@@ -10,7 +10,7 @@ function mergeMeta(o) {
 }
 function saveMeta() { try { window.Hub && Hub.progress('forge', P.wins ? `Monde ${Math.max(P.far, 1)} atteint · ${P.wins} portail${P.wins > 1 ? 's' : ''}` : ''); } catch { } P.at = Date.now(); P.snd = AU.on; P.mus = AU.mus; const s = JSON.stringify(P); try { localStorage.setItem(KEY, s); } catch { } cloudPush(s); }
 const slot = () => W.run.mode === 'exp' ? 'save' : 'side';
-function saveRun() { if (W && !W.lesson && !W.over && W.t > 3) { P[slot()] = saveState(); if (slot() === 'save') P.pend = null; saveMeta(); } }
+function saveRun() { if (COOP.on) { coopSave(); return; } if (W && !W.lesson && !W.over && W.t > 3) { P[slot()] = saveState(); if (slot() === 'save') P.pend = null; saveMeta(); } }
 async function cloudPush(s) { if (!CLOUD.db) return; CLOUD.want = s; if (CLOUD.busy) return; CLOUD.busy = true; try { while (CLOUD.want) { const w = CLOUD.want; CLOUD.want = null; await CLOUD.db.doc(`data/users/${CLOUD.id}/partie`).set({ j: w, at: Date.now() }); } } catch { } CLOUD.busy = false; }
 async function cloudInit() {
   try { const c = window.claude; if (!c?.use) return; const [db, us] = await Promise.all([c.use('db'), c.use('user')]); if (!db || !us) return; const id = await us.id(); if (!id) return; const sn = await db.doc(`data/users/${id}/partie`).get(); if (sn.metadata?.fromCache && !sn.exists) return; if (sn.exists) { const d = sn.data(); mergeMeta(JSON.parse(d.j)); } CLOUD.db = db; CLOUD.id = id; CLOUD.ok = true; try { localStorage.setItem(KEY, JSON.stringify(P)); } catch { } if (UI.screen === 'home') showScreen('home'); } catch { }
@@ -22,6 +22,7 @@ function resumeRun(s) { loadState(s); UI.reset(); prepWorld(); V.z = clamp(V.w /
 function rollPerks() { const k = Object.keys(PERKS), o = []; while (o.length < 3) { const p = k[Math.random() * k.length | 0]; if (!o.includes(p) && !(p === 'cost' && (W.run.perks.cost || 0) > 6) && !(p === 'req' && (W.run.perks.req || 0) > 7)) o.push(p); } return o; }
 function endWorld() {
   if (UI.screen) return; const r = W.run;
+  if (COOP.on) { if (COOP.host) { if (W.over === 1) { sfx('win'); showScreen('coopWin'); } else { sfx('lose'); W.over = -2; setTimeout(() => COOP.on && W && showScreen('coopLose'), 900); } } return; }
   if (W.over === 1) {
     if (W.lesson) return; const L = r.lvl; let best, rec = false; if (r.mode === 'daily') { best = P.daily[today()]; if (!best || W.t < best) { P.daily[today()] = W.t; rec = true; } } else { best = P.best[L]; if (!best || W.t < best) { P.best[L] = W.t; rec = true; } if (!P.biome[W.biome] || W.t < P.biome[W.biome]) P.biome[W.biome] = W.t; if (r.mode === 'exp') P.far = Math.max(P.far, L); }
     P.wins++; P.kills += W.kills; r.total += W.t; r.times.push(Math.round(W.t)); P[slot()] = null; const perks = rollPerks(); if (r.mode === 'exp') P.pend = { run: r, perks }; saveMeta(); sfx('win'); showScreen('win', { rec: rec && !!best, best, perks });
@@ -29,7 +30,7 @@ function endWorld() {
 }
 const pick = b => { UI.sel = b; openSheet('b'); UI.sel = b; sfx('tap'); };
 const ACT = {
-  pause() { if (!W || UI.screen) return; saveRun(); showScreen('pause'); }, play() { hideScreen(); }, home() { W = W && (W.over || W.lesson) ? null : W; if (W && !W.lesson && !W.over) saveRun(); W = null; posterBio = BIOME_IDS[Math.random() * BIOME_IDS.length | 0]; showScreen('home'); },
+  pause() { if (!W || UI.screen) return; saveRun(); showScreen('pause'); if (COOP.on && COOP.host) coopQR(); }, play() { hideScreen(); }, home() { if (COOP.on) return ACT.coQuit(); W = W && (W.over || W.lesson) ? null : W; if (W && !W.lesson && !W.over) saveRun(); W = null; posterBio = BIOME_IDS[Math.random() * BIOME_IDS.length | 0]; showScreen('home'); },
   saveQuit() { if (W?.lesson) { W = null; showScreen('academy'); } else ACT.home(); }, quitLesson() { showScreen('pause'); },
   resume() { P.save ? resumeRun(P.save) : showScreen('home'); }, resumeSide() { P.side ? resumeRun(P.side) : showScreen('home'); }, pend() { posterBio = P.pend.run.last || posterBio; showScreen('bonus'); }, newExp() { startWorld(newRun({ mode: 'exp', seed: seedName(Math.random) })); },
   daily() { startWorld(newRun({ mode: 'daily', seed: 'jour-' + today(), lvl: 2 })); }, custom: () => showScreen('custom'), goCustom() { startWorld(newRun({ mode: 'custom', seed: $('cSeed').value.trim().toUpperCase() || 'VEGA-100', biome: $('cBio').value || undefined, lvl: +$('cLvl').value })); },
@@ -38,11 +39,11 @@ const ACT = {
   retry() { const r = W.run; newWorld(r, { biome: W.biome }); UI.reset(); prepWorld(); V.z = clamp(V.w / 11, 32, 46); showScreen('intro'); },
   perk(k) { const r = W ? W.run : P.pend.run; P.pend = null; r.perks[k] = (r.perks[k] || 0) + 1; r.lvl++; r.seed = seedName(Math.random); sfx('up'); startWorld(r); },
   stay() { P.pend = null; W.over = 0; W.free = 1; W.launch = 0; W.nextWave = 60; hideScreen(); toast('Agrandis ton usine tant que tu veux. « Partir » ouvre le monde suivant.'); },
-  stage() { if (W.free) { W.over = 1; const perks = rollPerks(); if (W.run.mode === 'exp') { P.pend = { run: W.run, perks }; P.save = null; saveMeta(); } return showScreen('win', { best: P.best[W.run.lvl], perks }); } if (doStage()) { UI.tool = null; tip(); trayKey = ''; } else sfx('no'); },
+  stage() { if (W.free && COOP.on) { if (COOP.host) { W.over = 1; sfx('win'); showScreen('coopWin'); } else toast('Seul l’hôte peut partir.'); return; } if (W.free) { W.over = 1; const perks = rollPerks(); if (W.run.mode === 'exp') { P.pend = { run: W.run, perks }; P.save = null; saveMeta(); } return showScreen('win', { best: P.best[W.run.lvl], perks }); } if (doStage()) { UI.tool = null; tip(); trayKey = ''; } else sfx('no'); },
   cat(v) { UI.cat = v; if (UI.tool) UI.tool = null; UI.ghost = UI.plan = null; tip(); drawTray(); $('tray').scrollLeft = 0; sfx('tap'); }, tool: v => setTool(v), untool: () => setTool(UI.tool), erase: () => setTool('erase'), rot() { UI.rot = (UI.rot + 1) % 4; if (UI.ghost) UI.ghost.why = whyNot(UI.ghost.k, UI.ghost.x, UI.ghost.y); toast('Sens : ' + ['droite', 'bas', 'gauche', 'haut'][UI.rot]); sfx('tap'); },
   undo() { undo() ? sfx('sell') : sfx('no'); }, center() { if (W.player && !W.player.dead) { V.free = 0; if (V.z < 24) V.z = 38; } else centerOn(W.core.x + 2, W.core.y + 2, V.z < 24 ? 38 : V.z); }, rotCam(v) { V.rot = (V.rot || 0) + (+v || 1); sfx('tap'); }, rebuild() { const n = rebuildGhosts(); toast(n ? `${n} construction${n > 1 ? 's' : ''} relevée${n > 1 ? 's' : ''}.` : 'Ressources insuffisantes.', n ? 'good' : ''); },
   view() { UI.view = !UI.view; $('bView').classList.toggle('on', UI.view); sfx('tap'); }, stats() { UI.sheet === 'stats' ? closeSheet() : openSheet('stats'); }, tech() { UI.sheet === 'tech' ? closeSheet() : openSheet('tech'); }, craftSheet() { UI.sheet === 'craft' ? closeSheet() : openSheet('craft'); }, craft(v) { if (craft(+v)) { sfx('tap'); sheetKey = ''; } else { sfx('no'); toast(W.player?.dead ? 'Personnage à terre.' : 'Ressources insuffisantes.'); } }, weather() { toast(`${WEATHER[W.we].n}, ${W.day > .6 ? 'jour' : W.day > .1 ? 'crépuscule' : 'nuit'}. ${WEATHER[W.we].d}`); }, wave() { if (W.foes.length) { const f = W.foes[0]; centerOn(f.x, f.y); } else { const n = W.nests[0]; if (n) { centerOn(n.x, n.y); toast(`Vague ${W.wave + 1} dans ${fmtT(W.nextWave)}.`); } } },
-  closeSheet, up() { upgrade(UI.sel) ? sfx('up') : sfx('no'); }, sellSel() { sell(UI.sel); closeSheet(); }, turnSel() { const b = UI.sel, o = b.out; b.d = (b.d + 1) % 4; if (o !== undefined) b.out = ((o << 1) | (o >> 3)) & 15; W.dirty = true; sfx('tap'); }, filter(v) { const b = UI.sel; b.f = b.f === +v ? -1 : +v; if (b.k === 'unload') b.rv = defRv(b.f); sfx('tap'); }, reserve(v) { UI.sel.rv = +v; sfx('tap'); }, outd(v) { UI.sel.out ^= 1 << +v; sfx('tap'); }, research(v) { research(v) ? sfx('up') : sfx('no'); }, goto(v) { const d = UI.diag?.[+v]; if (d?.b) { closeSheet(); centerOn(d.b.x + 1, d.b.y + 1, Math.max(V.z, 36)); UI.view = true; $('bView').classList.add('on'); } },
+  closeSheet, up() { upgrade(UI.sel) ? sfx('up') : sfx('no'); }, sellSel() { sell(UI.sel); closeSheet(); }, turnSel() { turnB(UI.sel); sfx('tap'); }, filter(v) { setF(UI.sel, v); sfx('tap'); }, reserve(v) { setRv(UI.sel, v); sfx('tap'); }, outd(v) { togOut(UI.sel, +v); sfx('tap'); }, research(v) { research(v) ? sfx('up') : sfx('no'); }, goto(v) { const d = UI.diag?.[+v]; if (d?.b) { closeSheet(); centerOn(d.b.x + 1, d.b.y + 1, Math.max(V.z, 36)); UI.view = true; $('bView').classList.add('on'); } },
   snd() { AU.on = !AU.on; saveMeta(); showScreen(UI.screen, UI.sd); }, mus() { AU.mus = !AU.mus; saveMeta(); showScreen(UI.screen, UI.sd); }
 };
 addEventListener('click', e => { audioStart(); const b = e.target.closest('[data-a]'); if (!b || b.disabled) return; if (UI.screen) sfx('tap'); b.blur?.(); ACT[b.dataset.a]?.(b.dataset.v); });
@@ -100,9 +101,9 @@ const up = e => {
   if (g.btn > 0) { if (tap && g.btn === 2) { if (UI.tool) setTool(UI.tool); else if (b && b.k !== 'core') { sell(b); closeSheet(); } } return; }
   if (UI.erase) { const o = []; for (const q of UI.erase) if (!q.dead) sell(q, o); pushUndo(o); UI.erase = null; return; }
   if (g.pan) { if (!tap) return; if (b) return b === UI.sel ? closeSheet() : pick(b); if (g.mined) return; if (UI.sheet) return closeSheet(); handAct(x, y, 1); return; }
-  if (g.drag) { const p = UI.plan; UI.plan = null; if (p) { if (!buildBelt(p, UI.rot)) { sfx('no'); toast((W.why || 'Impossible ici') + '.'); } return; } if (!tap || (x !== g.sx || y !== g.sy)) { if (g.bad) { sfx('no'); toast('Aucun chemin possible jusque-là.'); } return; } if (b && b.k === 'belt') { pushUndo([{ t: 'dir', b, d: b.d }]); b.d = (b.d + 1) % 4; W.dirty = true; sfx('tap'); } else if (b) pick(b), UI.tool = null, tip(), drawTray(); else if (!build('belt', x, y, UI.rot)) { sfx('no'); toast(whyNot('belt', x, y) + '.'); } return; }
+  if (g.drag) { const p = UI.plan; UI.plan = null; if (p) { if (!buildBelt(p, UI.rot)) { sfx('no'); toast((W.why || 'Impossible ici') + '.'); } return; } if (!tap || (x !== g.sx || y !== g.sy)) { if (g.bad) { sfx('no'); toast('Aucun chemin possible jusque-là.'); } return; } if (b && b.k === 'belt') { turnBelt(b); sfx('tap'); } else if (b) pick(b), UI.tool = null, tip(), drawTray(); else if (!build('belt', x, y, UI.rot)) { sfx('no'); toast(whyNot('belt', x, y) + '.'); } return; }
   if (g.paint) { pushUndo(g.paint); if (!g.paint.length && UI.ghost?.why) { sfx('no'); toast(UI.ghost.why + '.'); } UI.ghost = null; return; }
-  const q = UI.ghost; if (TOUCH) UI.ghost = null; if (!q) return; if (tap && b && !BELTLIKE[b.k] && q.why) { pick(b); UI.tool = null; UI.ghost = null; tip(); drawTray(); return; } if (Y > V.h - V.bot) return; const n = build(q.k, q.x, q.y, UI.rot); if (!n) { sfx('no'); toast(q.why + '.'); } else if (q.k === 'unload' || q.k === 'sort') { UI.tool = null; tip(); drawTray(); pick(n); } if (!TOUCH) aim(X, Y);
+  const q = UI.ghost; if (TOUCH) UI.ghost = null; if (!q) return; if (tap && b && !BELTLIKE[b.k] && q.why) { pick(b); UI.tool = null; UI.ghost = null; tip(); drawTray(); return; } if (Y > V.h - V.bot) return; const n = build(q.k, q.x, q.y, UI.rot); if (!n) { sfx('no'); if (q.why) toast(q.why + '.'); } else if (q.k === 'unload' || q.k === 'sort') { UI.tool = null; tip(); drawTray(); if (!n.net) pick(n); } if (!TOUCH) aim(X, Y);
 };
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
 cv.addEventListener('pointerleave', () => { if (!pts.size) UI.ghost = null; });
@@ -143,9 +144,12 @@ function joyVis() { const show = !!(W && W.player && !UI.screen && TOUCH); const
 /* ---------- boucle ---------- */
 let last = 0, acc = 0, autoT = 0;
 function frame(now) {
-  requestAnimationFrame(frame); const dt = Math.min(.1, (now - last) / 1000 || 0); last = now; if (UI.screen && UI.screen !== 'pause') { posterDraw(dt); return; } if (!W || !terrain) return;
-  if (!UI.screen) {
-    acc += dt; let n = 0; while (acc >= DT && n++ < 5) { tick(); acc -= DT; } if (acc > DT) acc = 0; moveTick(dt); holdMine(now);
+  requestAnimationFrame(frame); const dt = Math.min(.1, (now - last) / 1000 || 0); last = now;
+  /* coop : réseau à chaque image, même en pause ; l'hôte en pause met tout le monde en pause, l'invité dans son menu laisse le monde tourner */
+  if (COOP.on) { if (COOP.host) COOP.hpause = UI.screen === 'pause' ? 1 : 0; coopFrame(dt); }
+  if (UI.screen && UI.screen !== 'pause') { posterDraw(dt); return; } if (!W || !terrain) return;
+  if (!UI.screen || (COOP.on && COOP.started && !COOP.host && UI.screen === 'pause')) {
+    if (!(COOP.on && !COOP.host && COOP.hpause)) { acc += dt; let n = 0; while (acc >= DT && n++ < 5) { tick(); acc -= DT; } if (acc > DT) acc = 0; if (!UI.screen) { moveTick(dt); holdMine(now); } } else acc = 0;
     /* la vue suit le doigt près des bords pendant un tracé */
     if (G && !G.pan && !G.pinch && G.mv > 9) { const m = 34, X = G.lx, Y = G.ly, s = 7 * dt * 38 / V.z; let q = 0; let ex = 0, ey = 0; if (X < m) { ex = -s; q = 1; } if (X > V.w - m) { ex = s; q = 1; } if (Y < V.top + m) { ey = -s; q = 1; } if (Y > V.h - V.bot - m && Y < V.h - V.bot + 20) { ey = s; q = 1; } if (q) { const d = scrDir(ex, ey); V.cx += d[0]; V.cy += d[1]; if (W.player) V.free = 1; clampCam(); if (R3D.ok) R3D.camSync(0); toolMove(X, Y); } }
     hudT += dt; if (hudT > .15) { hudT = 0; drawHud(); lessonTick(); joyVis(); } autoT += dt; if (autoT > 12) { autoT = 0; saveRun(); } music(); if (W.over && W.over !== -2) endWorld();
@@ -154,8 +158,60 @@ function frame(now) {
 addEventListener('resize', () => { resize(); if (W) { layout(); clampCam(); trayKey = ''; if (!UI.screen) drawTray(); } posterDraw(0, true); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) { if (W && !UI.screen) ACT.pause(); else saveRun(); } }); addEventListener('pagehide', saveRun);
 
+/* ---------- coop en ligne : écrans, salon, liaison avec coop.js et net.js ---------- */
+const coopLink = () => location.origin + location.pathname + '?coop=' + COOP.code;
+function coopQR() { if (!COOP.code) return; CoopNet.loadQR().then(() => { const e = $('coQR'); if (!e || e.firstChild) return; new QRCode(e, { text: coopLink(), width: 256, height: 256, colorDark: '#21232a', colorLight: '#ffffff', correctLevel: QRCode.CorrectLevel.M }); }).catch(() => { }); }
+function coopNeedName() { const e = $('coName'); if (e) coopSetMe({ name: e.value.replace(/[<>&"]/g, '').trim().slice(0, 14) }); const m = coopMe(); if (!m.name) { toast('Choisis d’abord un pseudo.', 'warn'); e?.focus(); return null; } return m; }
+function coopFail(t) { coopReset(); try { CoopNet.leave(true); } catch { } W = null; showScreen('coop', { msg: t }); }
+function coopStatus(st) {
+  const msg = t => { const e = $('coMsg'); if (e) e.textContent = t; };
+  if (st.type === 'joined') { if (st.rejoin) toast('Reconnecté.', 'good'); else if (!COOP.started) showScreen('lobby'); }
+  else if (st.type === 'reconnecting') { toast(st.text, 'warn'); msg(st.text); }
+  else if (st.type === 'error') { if (COOP.host && COOP.code) { toast(st.text, 'warn'); msg(st.text); } else coopFail(st.text); }
+  else if (st.type === 'lost') CO_UI.end(st.text);
+}
+function coopOpen(start, want) {
+  const me = coopMe(); coopHost(CoopNet.T, { uid: me.uid, name: me.name, col: me.col }); COOP.start = start; CoopNet.onStatus = coopStatus; showScreen('lobby');
+  CoopNet.load().then(() => CoopNet.host(me, code => { COOP.code = code; if (UI.screen === 'lobby') { showScreen('lobby'); coopQR(); } coopRoster(); }, want)).catch(() => coopFail('Impossible de charger la bibliothèque réseau. Vérifie ta connexion Internet.'));
+}
+function coopIn() { UI.reset(); prepWorld(); V.z = clamp(V.w / 11, 32, 46); V.free = 0; hideScreen(); }
+Object.assign(ACT, {
+  coop() { if (COOP.on) coopClose(); showScreen('coop', { code: UI.sd?.code || '' }); },
+  coCol(v) { const e = $('coName'), c = $('coCode'); if (e) coopSetMe({ name: e.value.replace(/[<>&"]/g, '').trim().slice(0, 14) }); coopSetMe({ col: v }); showScreen('coop', { code: c ? c.value : '' }); },
+  coNew() { if (coopNeedName()) showScreen('coopNew'); },
+  coOpen() { coopOpen({ run: newRun({ mode: 'coop', seed: $('cSeed').value.trim().toUpperCase() || seedName(Math.random), biome: $('cBio').value || undefined, lvl: +$('cLvl').value || 1 }) }); },
+  coResume() { if (!coopNeedName()) return; const s = coopLoadSave(); if (!s) return toast('Aucune partie coop sauvée.'); let want = ''; try { want = sessionStorage.getItem('forge.coop.room') || ''; } catch { } coopOpen({ save: s }, want); },
+  coJoin() {
+    const m = coopNeedName(); if (!m) return; const code = CoopNet.normCode($('coCode').value); if (!CoopNet.validCode(code)) { toast('Le code fait 4 lettres.', 'warn'); return; }
+    coopGuest(CoopNet.T, { uid: m.uid, name: m.name, col: m.col }, code); CoopNet.onStatus = coopStatus; showScreen('lobby', { msg: 'Connexion à la partie ' + code + '…' });
+    CoopNet.load().then(() => COOP.on && CoopNet.join(code, m)).catch(() => coopFail('Impossible de charger la bibliothèque réseau. Vérifie ta connexion Internet.'));
+  },
+  coLaunch() {
+    if (!COOP.host || !COOP.code) return; const st = COOP.start || {}; try { if (st.save) coopResume(st.save); else newWorld(st.run || newRun({ mode: 'coop', seed: seedName(Math.random) })); } catch (e) { coopFail('Sauvegarde coop illisible.'); return; }
+    coopLaunch(); coopStat('games'); coopIn(); toast(`Partie lancée. Code pour inviter : ${COOP.code}`, 'good');
+  },
+  coShare() { const u = coopLink(); if (navigator.share) navigator.share({ title: 'Forge & Monster’s', text: `Rejoins ma partie coop de Forge & Monster’s : code ${COOP.code}`, url: u }).catch(() => { }); else if (navigator.clipboard) navigator.clipboard.writeText(u).then(() => toast('Lien copié.', 'good'), () => toast(u)); else toast(u); },
+  coQuit() { const h = COOP.host; coopClose(); W = null; posterBio = BIOME_IDS[Math.random() * BIOME_IDS.length | 0]; showScreen('coop'); if (h) toast('Partie sauvegardée sur cet appareil.', 'good'); },
+  coStay() { if (!COOP.host) return; W.over = 0; W.free = 1; W.launch = 0; W.nextWave = 60; hideScreen(); toast('Agrandissez l’usine tant que vous voulez. « Partir » termine la partie.'); },
+  coFinish() { coopClose('L’hôte a terminé la partie.'); coopDropSave(); W = null; showScreen('coop'); },
+  coRetry() { if (!COOP.host) return; coopRestart(); coopIn(); toast('Même monde, on recommence.'); }
+});
+Object.assign(CO_UI, {
+  toast: (s, k) => toast(s, k),
+  no(s) { sfx('no'); toast(/[.!?…]$/.test(s) ? s : s + '.'); },
+  enter(first) {
+    const sc = UI.screen; coopIn(); if (sc === 'pause' && !first) showScreen('pause');
+    if (first) { const h = Object.values(COOP.players).find(r => r.h); toast(`Bienvenue dans la partie de ${h ? h.n : 'l’hôte'} !`, 'good'); } else toast('Partie resynchronisée.');
+  },
+  roster() { if (!['lobby', 'pause', 'coopWin'].includes(UI.screen)) return; const e = $('coList'); if (e) e.innerHTML = coopListH(); const b = $('coCodeB'); if (b && COOP.code) b.textContent = COOP.code; },
+  over(ov) { if (ov === 1) { sfx('win'); showScreen('coopWin'); } else if (ov < 0) { if (UI.screen !== 'coopLose') { sfx('lose'); showScreen('coopLose'); } } else if (UI.screen === 'coopWin' || UI.screen === 'coopLose') { hideScreen(); toast('L’hôte continue la partie.', 'good'); } },
+  end(s) { coopReset(); try { CoopNet.leave(true); } catch { } W = null; showScreen('coopEnd', { s }); },
+  pick(b) { if (!UI.screen && !b.dead) pick(b); }
+});
+
 function boot(d) {
-  try { mergeMeta(JSON.parse(localStorage.getItem(KEY) || 'null')); } catch { } if (d?.p) mergeMeta(d.p); AU.on = P.snd; AU.mus = P.mus; resize(); hydrate(document.body); if (d?.run && BIOMES[d.run.biome]) { resumeRun(d.run); showScreen('pause'); } else { posterBio = BIOME_IDS[Math.random() * BIOME_IDS.length | 0]; showScreen('home'); }
+  try { mergeMeta(JSON.parse(localStorage.getItem(KEY) || 'null')); } catch { } if (d?.p) mergeMeta(d.p); AU.on = P.snd; AU.mus = P.mus; resize(); hydrate(document.body); let cq = ''; try { cq = CoopNet.normCode(new URLSearchParams(location.search).get('coop')); if (cq) history.replaceState(null, '', location.pathname); } catch { }
+  if (d?.run && BIOMES[d.run.biome] && d.run.run?.mode !== 'coop') { resumeRun(d.run); showScreen('pause'); } else { posterBio = BIOME_IDS[Math.random() * BIOME_IDS.length | 0]; if (CoopNet.validCode(cq)) showScreen('coop', { code: cq, msg: 'Invitation reçue : choisis ton pseudo puis « Rejoindre ».' }); else showScreen('home'); }
   requestAnimationFrame(frame); cloudInit();
 }
-const hot = window.claude?.hot; hot?.snapshot?.(() => ({ p: P, run: W && !W.lesson && !W.over && W.t > 3 ? saveState() : null })); if (hot?.ready) hot.ready(boot); else boot(hot?.data);
+const hot = window.claude?.hot; hot?.snapshot?.(() => ({ p: P, run: W && !W.lesson && !W.over && W.t > 3 && !COOP.on ? saveState() : null })); if (hot?.ready) hot.ready(boot); else boot(hot?.data);
