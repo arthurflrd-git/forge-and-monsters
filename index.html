@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Forge &amp; Monster's</title>
-<meta name="claude:search" content="Jeu d’usine automatisée et de défense en 3D pour iPhone et PC, dans l’esprit de Factorio : tu diriges un personnage sur une grande carte à explorer, tu mines à la main, poses foreuses, convoyeurs, bras, coffres et poteaux électriques, fabriques des munitions pour tes tourelles et construis un portail en cinq étages, chrono en route, face à des ennemis futuristes ou archéologiques. Mondes aléatoires à l’infini, 16 biomes, météo et cycle jour/nuit, académie en six leçons, défi du jour et records.">
+<meta name="claude:search" content="Jeu d’usine automatisée et de défense en 3D pour iPhone et PC, dans l’esprit de Factorio : tu diriges un personnage sur une grande carte à explorer, tu mines à la main, poses foreuses, convoyeurs, bras, coffres et poteaux électriques, fabriques des munitions pour tes tourelles et construis un portail en cinq étages, chrono en route, face à des ennemis futuristes ou archéologiques. Mondes aléatoires à l’infini, 19 biomes avec l’extension Frontières, élites et colosses, plans copier-coller, campagne en huit missions, survie infinie, bac à sable, succès, météo et cycle jour/nuit, académie en six leçons, défi du jour, coop en ligne et records.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -27,6 +27,7 @@
   </div>
   <div class="row s" id="stage"><div class="st"><span id="stName"></span><div id="stNeed"></div></div><button id="stGo" data-a="stage" hidden>Assembler</button></div>
   <div class="inv" id="inv"></div>
+  <div id="boss" hidden><span id="bossN"></span><u><s></s></u></div>
 </header>
 
 <div id="coach" hidden><div><b id="cTitle"></b><p id="cText"></p></div><button class="ic" data-a="quitLesson" aria-label="Quitter la leçon"><i data-i="close"></i></button></div>
@@ -37,6 +38,7 @@
   <button class="ic" data-a="center" aria-label="Recentrer"><i data-i="target"></i></button>
   <button class="ic" id="bRot" data-a="rotCam" data-v="1" hidden aria-label="Tourner la vue"><i data-i="rot"></i></button>
   <button class="ic" id="bView" data-a="view" aria-label="Analyse"><i data-i="chart"></i></button>
+  <button class="ic" id="bPlan" data-a="plans" aria-label="Plans : copier, coller"><i data-i="copy"></i></button>
   <button class="ic" id="bCraft" data-a="craftSheet" hidden aria-label="Fabriquer à la main"><i data-i="hand"></i><em id="nCraft" hidden></em></button>
   <button class="ic" id="bTech" data-a="tech" aria-label="Recherche"><i data-i="flask"></i></button>
 </nav>
@@ -62,6 +64,7 @@
 <script src="js/coop.js"></script>
 <script src="js/art.js"></script>
 <script src="js/packs.js"></script>
+<script src="js/ext-frontieres.js"></script>
 <script src="js/render.js"></script>
 <script src="js/audio.js"></script>
 <script src="js/tuto.js"></script>

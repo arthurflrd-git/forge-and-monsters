@@ -27,7 +27,7 @@ const P_H = { uid: 'uHOST', name: 'Hôte', col: '#ff8a3d' }, P_A = { uid: 'uKIKI
 function party(o = {}) {
   const net = mkNet(), h = H.load({ coop: true, tuto: false });
   h.coopHost(net.hostNet, P_H, 'ABCD'); net.setHost(h);
-  h.newWorld(h.newRun({ mode: 'coop', seed: o.seed || 'COOP-1', lvl: 1 })); h.W.inv.fill(5000); h.W.nextWave = o.wave ?? 1e6;
+  h.newWorld(h.newRun(Object.assign({ mode: 'coop', seed: o.seed || 'COOP-1', lvl: 1 }, o.run || {}))); h.W.inv.fill(5000); h.W.nextWave = o.wave ?? 1e6;
   h.coopLaunch();
   const a = H.load({ coop: true, tuto: false }), b = H.load({ coop: true, tuto: false });
   net.addGuest(a, P_A); net.addGuest(b, P_B); net.pump();
@@ -171,6 +171,24 @@ test('un invité qui revient pendant la partie retrouve son personnage', () => {
   /* partie complète : un 5e joueur est refusé */
   const c = H.load({ coop: true, tuto: false }), d = H.load({ coop: true, tuto: false }); S.net.addGuest(c, { uid: 'u3', name: 'Trois', col: '#62d26f' });
   assert.ok(/complète/.test(h.coopJoin('u4', { name: 'Quatre' })), 'cinquième refusé');
+});
+
+test('plans et élites : un invité colle un plan, les traits des ennemis sont relayés', () => {
+  const S = party(), { h, a, b } = S, W = h.W; W.stage = 5; a.W.stage = 5; b.W.stage = 5;
+  const p = a.W.player; let o = null; for (let R = 3; R < 9 && !o; R++) for (let k = 0; k < 24 && !o; k++) { const x = Math.floor(p.x + Math.cos(k / 24 * 6.28) * R), y = Math.floor(p.y + Math.sin(k / 24 * 6.28) * R); let ok = true; for (let j = 0; j < 2; j++) for (let i = 0; i < 4; i++) if (h.terAt(x + i, y + j) !== 0 || h.at(x + i, y + j)) ok = false; if (ok) o = [x, y]; }
+  assert.ok(o, 'zone libre');
+  const bp = { w: 4, h: 2, L: [['belt', 0, 0, 0, 1, [null, null, null, 0, 0]], ['belt', 1, 0, 0, 1, [null, null, null, 0, 0]], ['sort', 2, 0, 0, 1, [3, null, 11, 0, 0]], ['wall', 0, 1, 0, 1, null], ['wall', 3, 1, 0, 1, null]] };
+  const r = a.pasteBP(bp, o[0], o[1]); assert.ok(r.net && r.n === 5, 'estimation locale : ' + JSON.stringify(r)); assert.ok(!a.at(o[0], o[1]), 'l’invité ne pose rien lui-même'); S.net.pump();
+  const so = h.at(o[0] + 2, o[1]); assert.ok(so && so.k === 'sort' && so.f === 3, 'posé et réglé chez l’hôte'); assert.strictEqual(b.at(o[0] + 2, o[1]).f, 3, 'réglage relayé à B');
+  run(S, 3); assert.deepStrictEqual(sums(S), [h.coopSum(), h.coopSum(), h.coopSum()]);
+  assert.ok(a.undo()); S.net.pump(); assert.ok(!h.at(o[0], o[1]), 'annulation du plan entier'); run(S, 2); assert.deepStrictEqual(sums(S), [h.coopSum(), h.coopSum(), h.coopSum()]);
+  const f = h.spawnFoe('so', h.W.nests[0], 0, 'blinde'); run(S, 4); const g = a.W.foes.find(q => q.id === f.id); assert.ok(g && g.el === 'blinde', 'trait relayé');
+});
+
+test('règles de partie en coop : bac à sable et survie arrivent chez les invités', () => {
+  const S = party({ run: { sb: 1 } }), { h, a } = S; run(S, 3); assert.ok(h.W.sb && a.W.sb, 'bac à sable des deux côtés'); assert.ok(a.unlocked('react'), 'tout débloqué chez l’invité');
+  const sp = spot(a, 'tesla'); assert.ok(sp && a.build('tesla', sp[0], sp[1]), 'arc tesla posé sans étage'); S.net.pump(); assert.ok(h.at(sp[0], sp[1]) && h.at(sp[0], sp[1]).k === 'tesla');
+  const T = party({ run: { surv: 1 } }); run(T, 3); assert.ok(T.a.W.surv && T.b.W.surv, 'survie chez les invités');
 });
 
 test('grande usine (jouée par le bot) : instantané, puis 20 s sans écart', () => {

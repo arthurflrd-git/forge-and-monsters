@@ -444,7 +444,7 @@ function foesTick(t) {
   for (const f of W.foes) {
     if (!inView(f.x, f.y, 2)) continue; if (W.reveal && !W.reveal[clamp(Math.floor(f.y), 0, W.N - 1) * W.N + clamp(Math.floor(f.x), 0, W.N - 1)]) continue;
     let fm = FM[f.k]; if (!fm) fm = FM[f.k] = mkFM(f.k); const R = ROLES[f.role] || {}, fly = R.fly || fm.def.fly;
-    const sc = (f.r || .3) * 1.45, hy = fly ? .9 + Math.sin(t * 3 + (f.ph || 0)) * .15 : (fm.def.bob ? .1 + Math.sin(t * 4 + (f.ph || 0)) * .04 : 0), lunge = (f.at || 0) * .18 * sc;
+    const sc = (f.r || .3) * 1.45 * (f.el ? 1.18 : 1), hy = fly ? .9 + Math.sin(t * 3 + (f.ph || 0)) * .15 : (fm.def.bob ? .1 + Math.sin(t * 4 + (f.ph || 0)) * .04 : 0), lunge = (f.at || 0) * .18 * sc;
     const a = f.a || 0, x = f.x + Math.cos(a) * lunge, y = f.y + Math.sin(a) * lunge, fl = f.fl > 0 ? 4 : 1;
     m4b.makeRotationY(-a); m4b.scale(R3D.sv.set(sc, sc, sc)); m4b.setPosition(x, hy, y);
     fm.body.putM(m4b, fl); if (fm.glow) fm.glow.putM(m4b, 1.5);

@@ -5,7 +5,7 @@
    - À l'arrivée, l'invité reçoit un instantané complet ('snap' : saveState(true) avec les identifiants des
      bâtiments, le contenu des tapis et des machines, ennemis, fantômes, brouillard compressé). La carte elle-même
      n'est pas envoyée : elle est recréée à l'identique à partir de la graine.
-   - Commandes : l'invité ne modifie jamais l'usine lui-même. build, buildBelt, sell, undo, upgrade, research,
+   - Commandes : l'invité ne modifie jamais l'usine lui-même. build, buildBelt, pasteBP (plans), sell, undo, upgrade, research,
      doStage, rebuildGhosts, craft, playerAct et les réglages (turnBelt, turnB, setF, setRv, togOut) sont remplacés
      chez lui par des versions qui vérifient localement (pour répondre tout de suite « Trop loin », « Ressources
      insuffisantes »…) puis envoient la commande à l'hôte. L'hôte l'exécute avec les fonctions normales, en se
@@ -147,8 +147,15 @@ function coopPlanOk(plan) {
   }
   return out;
 }
+/* plan (copier-coller) reçu d'un invité : on ne garde que des entrées bien formées */
+function coopBpOk(bp) {
+  if (!bp || typeof bp !== 'object' || !Array.isArray(bp.L)) return null; const L = [];
+  for (const e of bp.L.slice(0, BP_MAX)) { if (!Array.isArray(e) || typeof e[0] !== 'string' || !Object.prototype.hasOwnProperty.call(B, e[0])) continue; const c = Array.isArray(e[5]) ? e[5].slice(0, 5).map(v => v === null || v === undefined ? null : +v || 0) : null; L.push([e[0], e[1] | 0, e[2] | 0, e[3] & 3, 1, c]); }
+  return { w: bp.w | 0, h: bp.h | 0, L };
+}
 const CO_EXEC = {
   b(m) { const k = String(m.k); if (!B[k] || B[k].hid || k === 'core') return 'Construction inconnue'; const x = m.x | 0, y = m.y | 0, w = whyNot(k, x, y); if (w) return w; build(k, x, y, m.d & 3); return ''; },
+  bp(m) { const r = pasteBP(coopBpOk(m.bp), m.x | 0, m.y | 0); return r.n ? '' : r.far ? 'Trop loin' : r.poor ? 'Ressources insuffisantes' : 'Rien à poser ici'; },
   bb(m) { const p = coopPlanOk(m.plan); if (!p) return 'Le terrain a changé, retrace la ligne'; return buildBelt(p, m.rot & 3) ? '' : (W.why || 'Impossible ici'); },
   s(m) { const ops = []; for (const id of (Array.isArray(m.ids) ? m.ids : []).slice(0, 400)) sell(coopById(id), ops); pushUndo(ops); return ''; },
   u() { return undo() ? '' : 'Rien à annuler'; },
@@ -177,7 +184,7 @@ function coopInput(uid, m) {
 }
 const ROLE_K = Object.keys(ROLES);
 function coopStateMsg() {
-  const F = W.foes.map(f => [f.id, ROLE_K.indexOf(f.role), r2(f.x), r2(f.y), Math.round(f.hp), Math.round(f.mhp), r2(f.a), f.at > .5 ? 1 : 0]), D = [];
+  const F = W.foes.map(f => [f.id, ROLE_K.indexOf(f.role), r2(f.x), r2(f.y), Math.round(f.hp), Math.round(f.mhp), r2(f.a), f.at > .5 ? 1 : 0, ELITE_IDS.indexOf(f.el)]), D = [];
   for (const b of W.list) if (b.hp < b.mhp - .5 && D.length < 200) D.push([b.id, Math.round(b.hp)]);
   return { t: 'st', T: r2(W.t), tod: +W.tod.toFixed(4), we: W.we, weN: W.weN, weI: r2(W.weI), wv: W.wave, nw: r2(W.nextWave), la: r2(W.launch), ov: W.over, sg: W.stage, te: W.tech, inv: W.inv, made: W.made, k: W.kills, sat: r2(W.sat), pg: Math.round(W.pgen), pu: Math.round(W.puse), fr: W.free || 0, ch: Math.round(W.core.hp), P: coopPlayersEnc(), F, D, hp: COOP.hpause ? 1 : 0, mt: (W.mets || []).map(m => [r2(m.x), r2(m.y), r2(m.t)]) };
 }
@@ -288,10 +295,10 @@ function coopApplyState(m) {
   /* ennemis */
   const have = new Map(); for (const f of W.foes) have.set(f.id, f); const nf = [];
   for (const e of m.F || []) {
-    const [id, ri, x, y, hp, mhp, a, att] = e, role = ROLE_K[ri] || 'sw'; let f = have.get(id);
+    const [id, ri, x, y, hp, mhp, a, att, ei] = e, role = ROLE_K[ri] || 'sw'; let f = have.get(id);
     if (!f) { const R = ROLES[role]; f = { id, k: BIOMES[W.biome].foes[role === 'boss' ? 'ta' : role], role, x, y, tx: x, ty: y, hp, mhp, r: R.r, a, cd: 0, ph: Math.random() * 6, off: 0, fl: 0, at: 0 }; }
     else have.delete(id);
-    if (hp < f.hp) f.fl = .12; f.tx = x; f.ty = y; f.hp = hp; f.mhp = mhp; f.ta = a; if (att) f.at = 1; nf.push(f);
+    f.el = ELITE_IDS[ei] || ''; if (hp < f.hp) f.fl = .12; f.tx = x; f.ty = y; f.hp = hp; f.mhp = mhp; f.ta = a; if (att) f.at = 1; nf.push(f);
   }
   for (const f of have.values()) { f.dead = 1; f.gone = 1; } W.foes = nf;
   W.mets = (m.mt || []).map(q => ({ x: q[0], y: q[1], t: q[2] }));
@@ -318,9 +325,9 @@ function coopGuestFrame(dt) {
 const CO_SOLO = {};
 const CO_SET = {
   build: v => build = v, buildBelt: v => buildBelt = v, sell: v => sell = v, undo: v => undo = v, upgrade: v => upgrade = v, research: v => research = v, doStage: v => doStage = v,
-  rebuildGhosts: v => rebuildGhosts = v, craft: v => craft = v, playerAct: v => playerAct = v, turnBelt: v => turnBelt = v, turnB: v => turnB = v, setF: v => setF = v, setRv: v => setRv = v, togOut: v => togOut = v
+  rebuildGhosts: v => rebuildGhosts = v, pasteBP: v => pasteBP = v, craft: v => craft = v, playerAct: v => playerAct = v, turnBelt: v => turnBelt = v, turnB: v => turnB = v, setF: v => setF = v, setRv: v => setRv = v, togOut: v => togOut = v
 };
-const CO_GET = { build: () => build, buildBelt: () => buildBelt, sell: () => sell, undo: () => undo, upgrade: () => upgrade, research: () => research, doStage: () => doStage, rebuildGhosts: () => rebuildGhosts, craft: () => craft, playerAct: () => playerAct, turnBelt: () => turnBelt, turnB: () => turnB, setF: () => setF, setRv: () => setRv, togOut: () => togOut };
+const CO_GET = { build: () => build, buildBelt: () => buildBelt, sell: () => sell, undo: () => undo, upgrade: () => upgrade, research: () => research, doStage: () => doStage, rebuildGhosts: () => rebuildGhosts, pasteBP: () => pasteBP, craft: () => craft, playerAct: () => playerAct, turnBelt: () => turnBelt, turnB: () => turnB, setF: () => setF, setRv: () => setRv, togOut: () => togOut };
 let coopSellQ = null;
 const CO_WRAP = {
   build(k, x, y, d = 0) {
@@ -337,6 +344,12 @@ const CO_WRAP = {
   research(k) { if (!TECH[k] || !canPay(techCost(k))) return false; coopSend({ c: 'res', k }); return true; },
   doStage() { if (!stageReady() || W.over) return false; coopSend({ c: 'st' }); return true; },
   rebuildGhosts() { let n = 0; const inv = W.inv.slice(); for (const g of W.ghosts) { if (!B[g.k] || !fits(g.k, g.x, g.y)) continue; const c = costOf(g.k); if (Object.keys(c).some(i => inv[i] < c[i])) continue; for (const i in c) inv[i] -= c[i]; n++; } if (n) coopSend({ c: 'rg' }); return n; },
+  /* estimation locale (cases libres, portée, coût) puis envoi : l'hôte pose pour de vrai */
+  pasteBP(bp, x, y) {
+    const res = { n: 0, miss: 0, far: 0, poor: 0, net: 1 }; if (!bp || !Array.isArray(bp.L)) return res; const ext = Math.max(0, PLAYER.beltReach - W.player.reach), inv = W.inv.slice();
+    for (const [k, dx, dy] of bp.L) { if (!B[k] || k === 'core') { res.miss++; continue; } const X = x + dx, Y = y + dy; if (!fits(k, X, Y)) { res.miss++; continue; } const w = whyNot(k, X, Y, ext); if (w === 'Trop loin') { res.far++; continue; } if (w && w !== 'Ressources insuffisantes') { res.miss++; continue; } const c = costOf(k); if (Object.keys(c).some(i => inv[i] < c[i])) { res.poor++; continue; } for (const i in c) inv[i] -= c[i]; res.n++; }
+    if (res.n) coopSend({ c: 'bp', bp: { w: bp.w, h: bp.h, L: bp.L }, x: x | 0, y: y | 0 }); return res;
+  },
   craft(i) {
     const p = W.player; if (!p || p.dead || HAND[i] === undefined) return false; const k = Object.keys(B).find(q => B[q].r?.out === i); if (!k || !unlocked(k) || p.cq.length >= 20) return false;
     const c = {}; for (const [j, n] of B[k].r.in) c[j] = n; if (!canPay(c)) return false; coopSend({ c: 'cr', i }); p.cq.push({ i, t: HAND[i], T: HAND[i] }); return true;

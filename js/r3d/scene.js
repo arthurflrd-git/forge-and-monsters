@@ -97,7 +97,7 @@ R3D.light = function () {
   let si = lerp(.25, 1.75, Math.pow(day, .8)) * (1 - oc * .55); if (darkSky) si *= .9; R3D.sun.intensity = si;
   cA.set(bio.sky[1]); cB.set(bio.sky[0]); cA.lerp(cB, .35); cB.set('#ffffff'); cA.lerp(cB, .3); cB.set('#33406e'); cA.lerp(cB, 1 - day); R3D.hemi.color.copy(cA).convertSRGBToLinear();
   cA.set(bio.g[1]); cB.set('#1a1830'); cA.lerp(cB, (1 - day) * .7); R3D.hemi.groundColor.copy(cA).convertSRGBToLinear();
-  let hi = lerp(.3, .62, day) * (1 - oc * .2); if (W.we === 'orage' && I > .3 && !REDUCED) { const f = (W.t + 3) % 7.3; if (f < .14) hi += (.14 - f) * 22 * I; }
+  let hi = lerp(.36, .62, day) * (1 - oc * .2); if (W.we === 'orage' && I > .3 && !REDUCED) { const f = (W.t + 3) % 7.3; if (f < .14) hi += (.14 - f) * 22 * I; }
   if (W.we === 'aurore') { cB.set(['#5affc0', '#7fb4ff', '#d48bff'][Math.floor(W.t / 4) % 3]); R3D.hemi.color.lerp(cB.convertSRGBToLinear(), .18 * I * (1 - day)); hi += .12 * I * (1 - day); }
   if (W.we === 'solaire') si *= 1 + .25 * I;
   R3D.hemi.intensity = hi; R3D.amb.intensity = .04 + (1 - day) * .06;

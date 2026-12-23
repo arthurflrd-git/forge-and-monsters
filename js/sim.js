@@ -8,8 +8,8 @@ let ID = 1;
 function newRun(o = {}) { return Object.assign({ mode: 'exp', lvl: 1, seed: 1, total: 0, perks: {}, times: [], kills: 0 }, o); }
 
 function newWorld(run, o = {}) {
-  const seed = hashStr(run.seed + '#' + run.lvl), r = rng(seed ^ 0xabc);
-  const biome = o.biome || run.biome || pickBiome(run, r), bio = BIOMES[biome];
+  const seed = hashStr(run.seed + '#' + run.lvl), r = rng(seed ^ 0xabc), cm = run.camp ? campById(run.camp) : null;
+  const biome = o.biome || (cm && BIOMES[cm.biome] ? cm.biome : '') || run.biome || pickBiome(run, r), bio = BIOMES[biome];
   o = Object.assign({}, o); if (!o.N) o.N = o.lesson || run.mode === 'lesson' ? MAP : BIG;
   const g = genWorld(seed, biome, run.lvl, o);
   W = {
@@ -23,14 +23,18 @@ function newWorld(run, o = {}) {
   W.inv[FER] = 130; W.inv[PLA] = 12; W.inv[CUI] = 10; W.inv[MUN] = 30;
   const st = run.perks.start || 0; W.inv[FER] += 60 * st; W.inv[PLA] += 15 * st;
   const c = (W.N - 1) / 2; W.core = addB('core', c - 1.5, c - 1.5, 0);
-  W.we = o.weather || bio.we[Math.floor(r() * bio.we.length)]; W.weT = 80 + r() * 50; W.weI = 1;
-  refreshMods(); W.nextWave = waveGap(0) + 80;
+  const we0 = bio.we[Math.floor(r() * bio.we.length)]; W.we = o.weather || (cm && WEATHER[cm.we] ? cm.we : '') || we0; W.weT = 80 + r() * 50; W.weI = 1;
+  /* règles : bac à sable, survie, mission de campagne (voir data.js) */
+  W.sb = run.sb && !o.lesson ? 1 : 0; W.surv = run.surv && !o.lesson ? 1 : 0; W.goal = cm && !o.lesson ? cm.goal : null; W.ban = cm && cm.ban ? cm.ban.slice() : null; W.eliteK = 0; W.bossK = 0;
+  if (W.sb) { W.noWaves = !run.waves; W.inv.fill(5000); }
+  if (cm) { if (cm.noWaves) W.noWaves = true; for (const i in cm.inv || {}) W.inv[i] += cm.inv[i]; if (cm.night) W.tod = .56; }
+  refreshMods(); W.nextWave = W.surv ? SURV.first : waveGap(0) + 80;
   for (const b of W.list) b.hp = b.mhp = maxHp(b);
   W.player = newPlayer(); reveal(W.player.x, W.player.y, FOG_R);
   return W;
 }
 function pickBiome(run, r) { let b; do b = BIOME_IDS[Math.floor(r() * BIOME_IDS.length)]; while (b === run.last && BIOME_IDS.length > 1); return b; }
-const waveGap = () => Math.max(WAVE.gapMin, WAVE.gap - W.run.lvl * WAVE.gapLvl) * (1 + (W.m.calm || 0));
+const waveGap = () => (W.surv ? Math.max(SURV.gapMin, SURV.gap - W.wave * SURV.shrink) : Math.max(WAVE.gapMin, WAVE.gap - W.run.lvl * WAVE.gapLvl)) * (1 + (W.m.calm || 0));
 const isLast = () => W.stage >= STAGES.length;
 
 /* ---------- multiplicateurs : recherche, bonus, biome, météo ---------- */
@@ -55,7 +59,15 @@ const techCost = k => { const o = {}; for (const i in TECH[k].cost) o[i] = Math.
 const canPay = c => { for (const i in c) if (W.inv[i] < c[i]) return false; return true; };
 const pay = (c, s = 1) => { for (const i in c) W.inv[i] -= c[i] * s; };
 const stageNeed = () => { const o = {}, s = STAGES[W.stage]; if (!s) return o; if (W.lesson?.need) return W.lesson.need[W.stage] || {}; for (const i in s.need) o[i] = Math.ceil(s.need[i] * W.m.req); return o; };
-const unlocked = k => W.lesson?.only ? W.lesson.only.includes(k) : B[k].st <= W.stage;
+const unlocked = k => W.lesson?.only ? W.lesson.only.includes(k) : W.ban && W.ban.includes(k) ? false : W.sb ? true : B[k].st <= W.stage;
+/* objectif d'une mission de campagne : valeur atteinte (voir CAMPAIGN.goal) */
+function goalVal() {
+  const g = W.goal; if (!g) return 0;
+  if (g.t === 'make') return W.made[g.i] || 0; if (g.t === 'kills') return W.kills; if (g.t === 'stage') return W.stage;
+  if (g.t === 'waves') return Math.max(0, W.wave - (W.foes.length || W.spawnQ.length ? 1 : 0)); return W.stage;
+}
+const goalN = () => !W.goal ? 0 : W.goal.t === 'portal' ? STAGES.length : W.goal.n;
+const goalDone = () => !!W.goal && W.goal.t !== 'portal' && goalVal() >= W.goal.n;
 const catOf = k => B[k].cat;
 
 /* ---------- pose et retrait ---------- */
@@ -107,7 +119,7 @@ const defRv = i => i <= ALL ? 25 : 0;
 const nearCore = (x, y) => { for (let d = 0; d < 4; d++) if (at(x + DX[d], y + DY[d])?.k === 'core') return true; return false; };
 
 /* renvoie '' si la pose est possible, sinon la raison */
-function whyNot(k, x, y) {
+function whyNot(k, x, y, ext = 0) {
   const s = B[k].s; let ground = 0;
   if (!unlocked(k)) return 'Pas encore débloqué';
   for (let j = 0; j < s; j++) for (let i = 0; i < s; i++) {
@@ -118,7 +130,7 @@ function whyNot(k, x, y) {
   }
   if (k === 'drill' && !drillInfo(x, y).cnt) return 'À poser sur un gisement';
   if (k === 'unload' && !nearCore(x, y)) return 'À coller contre le noyau central';
-  const pl = W.player; if (pl && !W.lesson) { if (pl.dead) return 'Personnage à terre'; if (!inReach(x + s / 2 - .5, y + s / 2 - .5, BELTLIKE[k] ? Math.max(0, PLAYER.beltReach - pl.reach) : 0)) return 'Trop loin'; }
+  const pl = W.player; if (pl && !W.lesson) { if (pl.dead) return 'Personnage à terre'; if (!inReach(x + s / 2 - .5, y + s / 2 - .5, Math.max(ext, BELTLIKE[k] ? Math.max(0, PLAYER.beltReach - pl.reach) : 0))) return 'Trop loin'; }
   if (!canPay(costOf(k))) return 'Ressources insuffisantes';
   return '';
 }
@@ -173,6 +185,38 @@ function togOut(b, d) { if (!b || b.dead || b.out === undefined) return false; b
 function rebuildGhosts() {
   let n = 0; const ops = []; for (const g of W.ghosts.slice()) { if (!B[g.k] || !fits(g.k, g.x, g.y) || !canPay(costOf(g.k))) continue; pay(costOf(g.k)); const b = restore(addB(g.k, g.x, g.y, g.d, g.lv), g); ops.push({ t: 'add', b }); W.fx.push({ t: 'place', x: g.x + b.s / 2, y: g.y + b.s / 2, s: b.s }); W.ghosts.splice(W.ghosts.indexOf(g), 1); n++; }
   pushUndo(ops); return n;
+}
+/* ---------- plans : copier une zone, la coller ailleurs (en coop : commande « bp » exécutée par l'hôte) ----------
+   bp = { w, h, L: [[k, dx, dy, d, lv, cfg]] }, positions relatives au coin haut gauche ; cfg = [f, rv, out, fr, rl] comme en coop.
+   Seuls les bâtiments entièrement dans la zone sont copiés (pas le noyau). Le collage saute les cases occupées ou interdites,
+   compte ce qui est trop loin ou trop cher, et forme une seule étape d'annulation. */
+const BP_MAX = 400;
+function copyBP(x0, y0, x1, y1) {
+  if (x0 > x1) [x0, x1] = [x1, x0]; if (y0 > y1) [y0, y1] = [y1, y0]; const L = [], seen = new Set();
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+    const b = at(x, y); if (!b || seen.has(b) || b.k === 'core') continue; seen.add(b); if (b.x < x0 || b.y < y0 || b.x + b.s - 1 > x1 || b.y + b.s - 1 > y1) continue;
+    L.push([b.k, b.x - x0, b.y - y0, b.d, 1, [b.f ?? null, b.rv ?? null, b.out ?? null, b.fr || 0, b.rl || 0]]);
+  }
+  return L.length ? { w: x1 - x0 + 1, h: y1 - y0 + 1, L: L.slice(0, BP_MAX) } : null;
+}
+const rot4 = m => ((m << 1) | (m >> 3)) & 15;
+/* quart de tour horaire : (dx, dy) -> (h - dy - s, dx), sens +1, masques de sorties et d'entrées décalés d'un cran */
+function rotBP(bp) {
+  return { w: bp.h, h: bp.w, L: bp.L.map(([k, dx, dy, d, lv, c]) => { const s = B[k] ? B[k].s : 1, n = Array.isArray(c) ? c.slice() : [null, null, null, 0, 0]; if (n[2] !== null && n[2] !== undefined) n[2] = rot4(n[2]); n[3] = rot4(n[3] || 0); return [k, bp.h - dy - s, dx, (d + 1) & 3, lv, n]; }) };
+}
+const bpCost = bp => { const c = {}; for (const e of bp.L) if (B[e[0]] && e[0] !== 'core') { const o = costOf(e[0]); for (const i in o) c[i] = (c[i] || 0) + o[i]; } return c; };
+function pasteBP(bp, x, y) {
+  const ops = [], res = { n: 0, miss: 0, far: 0, poor: 0 }; if (!bp || !Array.isArray(bp.L)) return res; x |= 0; y |= 0;
+  const ext = W.player ? Math.max(0, PLAYER.beltReach - W.player.reach) : 0;
+  const L = bp.L.slice(0, BP_MAX).filter(e => Array.isArray(e)).sort((a, b) => (BELTLIKE[a[0]] ? 1 : 0) - (BELTLIKE[b[0]] ? 1 : 0));
+  for (const [k, dx, dy, d, , c] of L) {
+    if (typeof k !== 'string' || !Object.prototype.hasOwnProperty.call(B, k) || k === 'core') { res.miss++; continue; } const X = x + (dx | 0), Y = y + (dy | 0);
+    if (!fits(k, X, Y)) { res.miss++; continue; } const w = whyNot(k, X, Y, ext);
+    if (w) { if (w === 'Trop loin') res.far++; else if (w === 'Ressources insuffisantes') res.poor++; else res.miss++; continue; }
+    const b = build(k, X, Y, d & 3, ops); if (!b) { res.miss++; continue; } res.n++;
+    if (Array.isArray(c)) { if (c[0] !== null && c[0] !== undefined && b.f !== undefined) b.f = clamp(c[0] | 0, -1, NI - 1); if (c[1] !== null && c[1] !== undefined && b.k === 'unload') b.rv = +c[1] || 0; if (c[2] !== null && c[2] !== undefined && b.out !== undefined) b.out = c[2] & 15; if (b.it) b.fr = (c[3] | 0) & 15; if (b.k === 'tun') b.rl = c[4] ? 1 : 0; touchB(b); }
+  }
+  pushUndo(ops); W.dirty = true; W.bpN = (W.bpN || 0) + (res.n ? 1 : 0); return res;
 }
 function mineHand(x, y) { if (W.player && !W.lesson && !inReach(x, y)) return -1; const o = terAt(x, y) < 2 && !at(x, y) ? W.ore[y * W.N + x] : -1; if (o < 0) return -1; W.inv[o]++; stat(W.pb, o, 1); return o; }
 
@@ -407,7 +451,19 @@ function stepPower() {
 }
 
 /* ---------- défense ---------- */
-function hitFoe(f, d) { f.fl = .12; if (W.net === 'guest') return; f.hp -= d; if (f.hp <= 0 && !f.dead) { f.dead = 1; W.kills++; W.run.kills++; W.fx.push({ t: 'kill', x: f.x, y: f.y, r: f.r }); } }
+/* pierce : le tir traverse les blindages (laser, météores) */
+function hitFoe(f, d, pierce) {
+  f.fl = .12; if (W.net === 'guest') return; if (f.el === 'blinde' && !pierce) d *= .5; f.hp -= d; f.lh = W.t;
+  if (f.hp <= 0 && !f.dead) { f.dead = 1; W.kills++; W.run.kills++; if (f.el) W.eliteK = (W.eliteK || 0) + 1; if (f.role === 'boss') W.bossK = (W.bossK || 0) + 1; W.fx.push({ t: 'kill', x: f.x, y: f.y, r: f.r, el: f.el || '', boss: f.role === 'boss' ? 1 : 0 }); foeDeath(f); }
+}
+/* traits des élites à leur mort : le scindeur se divise, le kamikaze explose */
+function foeDeath(f) {
+  if (f.el === 'scinde') for (let k = 0; k < 3; k++) { const q = spawnFoe('sw', { x: f.x - .5, y: f.y - .5 }), a = k * 2.1 + f.a; q.x = f.x + Math.cos(a) * .45; q.y = f.y + Math.sin(a) * .45; q.hp = q.mhp = q.mhp * .6; }
+  else if (f.el === 'explo') {
+    const dm = 45 * (1 + .06 * (W.run.lvl - 1)); for (const b of W.list.slice()) if (b.k !== 'core' && rectD(b, f.x, f.y, 0) < 1.6) hurt(b, dm);
+    for (const p of allPl()) if (p && !p.dead && Math.hypot(p.x - f.x, p.y - f.y) < 1.8) hurtP(dm * .6, p); W.fx.push({ t: 'blast', x: f.x, y: f.y });
+  }
+}
 function hurt(b, d) {
   if (b.dead) return; b.hit = .2; if (W.net === 'guest') return; b.hp -= d * W.m.frag; if (b.hp > 0) return;
   W.fx.push({ t: 'boom', x: b.x + b.s / 2, y: b.y + b.s / 2, s: b.s });
@@ -423,7 +479,7 @@ function stepTurret(b, dt) {
   if (!b.tg || b.tg.dead || Math.hypot(b.tg.x - x, b.tg.y - y) > rg + b.tg.r || b.cd <= 0 && b.k !== 'laser') b.tg = target(x, y, rg);
   if (!b.tg) return; const ok = turnTo(b, b.tg, dt, 9), dmg = D.dmg * W.m.dmg * (1 + (b.lv - 1) * .7); if (b.cd > 0 || !ok) return; b.cd = D.cd; b.rec = 1;
   if (b.k === 'gun') { if (b.am > 0) b.am--; else b.cd = D.cd * 3; W.shots.push({ x: x + Math.cos(b.a) * .5, y: y + Math.sin(b.a) * .5, f: b.tg, d: dmg, v: 15, c: 0 }); W.fx.push({ t: 'gun', x, y }); }
-  else if (b.k === 'laser') { hitFoe(b.tg, dmg * W.m.laser); W.fx.push({ t: 'laser', x: x + Math.cos(b.a) * .4, y: y + Math.sin(b.a) * .4, X: b.tg.x, Y: b.tg.y }); }
+  else if (b.k === 'laser') { hitFoe(b.tg, dmg * W.m.laser, 1); W.fx.push({ t: 'laser', x: x + Math.cos(b.a) * .4, y: y + Math.sin(b.a) * .4, X: b.tg.x, Y: b.tg.y }); }
   else { let px = x, py = y, f = b.tg, dm = dmg * W.m.tesla; const seen = new Set(), pts = [[x, y]]; for (let n = 0; n < 4 && f; n++) { hitFoe(f, dm); seen.add(f); pts.push([f.x, f.y]); px = f.x; py = f.y; dm *= .8; f = null; let bd = 2.8; for (const o of W.foes) if (!o.dead && !seen.has(o)) { const q = Math.hypot(o.x - px, o.y - py); if (q < bd) { bd = q; f = o; } } } W.fx.push({ t: 'tesla', pts }); }
 }
 function coreGun(b, dt) { b.cd = (b.cd || 0) - dt; if (b.cd > 0) return; const f = target(b.x + 2, b.y + 2, 6); if (!f) { b.cd = .2; return; } b.cd = .5; W.shots.push({ x: b.x + 2, y: b.y + 2, f, d: 7 * W.m.dmg, v: 14, c: 1 }); W.fx.push({ t: 'gun', x: b.x + 2, y: b.y + 2 }); }
@@ -502,24 +558,35 @@ function computeFlow() {
   }
   W.flow = F; W.dirty = false; W.paths = W.nests.map(n => { const p = [[n.x, n.y]]; let x = n.x, y = n.y; for (let s = 0; s < N * 4; s++) { let b = F[y * N + x], bx = x, by = y; for (let d = 0; d < 4; d++) { const X = x + DX[d], Y = y + DY[d]; if (X < 0 || Y < 0 || X >= N || Y >= N) continue; if (F[Y * N + X] < b) { b = F[Y * N + X]; bx = X; by = Y; } } if (bx === x && by === y) break; x = bx; y = by; p.push([x, y]); if (F[y * N + x] < 1) break; } return p; });
 }
-function spawnFoe(role, nest, boss) {
-  const R = ROLES[boss ? 'boss' : role], L = W.run.lvl, hpk = (1 + WAVE.hpWave * Math.max(0, W.wave - 1)) * (1 + WAVE.hpLvl * (L - 1)), k = BIOMES[W.biome].foes[boss ? 'ta' : role];
-  const f = { id: W.fid = (W.fid || 0) + 1, k, role: boss ? 'boss' : role, x: nest.x + .5 + (Math.random() - .5) * 1.6, y: nest.y + .5 + (Math.random() - .5) * 1.6, hp: R.hp * hpk, mhp: R.hp * hpk, r: R.r, a: 0, cd: 0, ph: Math.random() * 6, off: (Math.random() - .5) * .5, fl: 0 }; W.foes.push(f); return f;
+/* boss : 1 = gardien du portail, 2 = colosse d'une vague de boss (PV réduits) ; el : trait d'élite (ELITES) */
+function spawnFoe(role, nest, boss, el) {
+  const R = ROLES[boss ? 'boss' : role], L = W.run.lvl, k = BIOMES[W.biome].foes[boss ? 'ta' : role], E = ELITES[el];
+  const hpk = (1 + WAVE.hpWave * Math.max(0, W.wave - 1)) * (1 + WAVE.hpLvl * (L - 1)) * (boss === 2 ? BOSS_WAVE_HP : 1) * (E ? E.hp : 1);
+  const f = { id: W.fid = (W.fid || 0) + 1, k, role: boss ? 'boss' : role, x: nest.x + .5 + (Math.random() - .5) * 1.6, y: nest.y + .5 + (Math.random() - .5) * 1.6, hp: R.hp * hpk, mhp: R.hp * hpk, r: R.r, a: 0, cd: 0, ph: Math.random() * 6, off: (Math.random() - .5) * .5, fl: 0, el: E ? el : '' }; W.foes.push(f); return f;
 }
 function planWave(n) {
-  const L = W.run.lvl, out = []; let bud = (WAVE.b0 + n * WAVE.bn + Math.pow(n, 1.55) * WAVE.bp) * (1 + WAVE.bLvl * (L - 1));
+  const L = W.run.lvl, out = []; let bud = (WAVE.b0 + n * WAVE.bn + Math.pow(n, 1.55) * WAVE.bp) * (1 + WAVE.bLvl * (L - 1)) * (W.surv ? SURV.bud : 1);
   const pool = ['sw']; if (n >= 2) pool.push('so', 'so'); if (n >= 4) pool.push('ra'); if (n >= 5) pool.push('fl'); if (n >= 6) pool.push('ta');
   if (n % 5 === 0) { out.push('ta'); bud -= 5; } let g = 0;
   while (bud > .5 && g++ < 200) { const r = pool[Math.floor(Math.random() * pool.length)], w = ROLES[r].w; if (w > bud + .6) { if (bud < 1.2) break; continue; } out.push(r); bud -= w; } return out.slice(0, 70);
 }
-function callWave() { W.wave++; const a = planWave(W.wave); a.forEach((r, i) => W.spawnQ.push({ r, t: i * Math.min(.5, 9 / a.length), n: i % W.nests.length })); W.nextWave = waveGap(); W.fx.push({ t: 'wave' }); }
+/* probabilité qu'un ennemi de la vague n soit une élite */
+const eliteP = n => n < ELITE_FROM ? 0 : Math.min(.4, .03 + (n - ELITE_FROM) * .022 + .02 * (W.run.lvl - 1)) * (W.surv ? 1.25 : 1);
+const bossWave = n => n > 0 && n % BOSS_EVERY === 0;
+function callWave() {
+  W.wave++; const n = W.wave, a = planWave(n), pe = eliteP(n);
+  a.forEach((r, i) => W.spawnQ.push({ r, t: i * Math.min(.5, 9 / a.length), n: i % W.nests.length, el: pe && r !== 'ta' && Math.random() < pe ? ELITE_IDS[Math.random() * ELITE_IDS.length | 0] : '' }));
+  if (bossWave(n) && W.nests.length) W.spawnQ.push({ r: 'ta', boss: 2, t: 4, n: n / BOSS_EVERY % W.nests.length | 0 });
+  W.nextWave = waveGap(); W.fx.push({ t: 'wave', boss: bossWave(n) ? 1 : 0 });
+}
 function stepFoes(dt) {
   /* champ de trajets (≈5 ms sur 160×160) : au plus une fois par seconde pendant une vague, toutes les 3 s sinon */
   if (!W.flow || (W.dirty && W.sec !== W.fs && (W.foes.length || W.spawnQ.length || W.sec - W.fs >= 3))) { computeFlow(); W.fs = W.sec; }
-  for (let i = W.spawnQ.length - 1; i >= 0; i--) { const q = W.spawnQ[i]; q.t -= dt; if (q.t <= 0) { const n = W.nests[q.n] || W.nests[0]; if (n) spawnFoe(q.r, n, q.boss); W.spawnQ.splice(i, 1); } }
+  for (let i = W.spawnQ.length - 1; i >= 0; i--) { const q = W.spawnQ[i]; q.t -= dt; if (q.t <= 0) { const n = W.nests[q.n] || W.nests[0]; if (n) spawnFoe(q.r, n, q.boss, q.el); W.spawnQ.splice(i, 1); } }
   const N = W.N, F = W.flow, core = W.core, cx = core.x + 2, cy = core.y + 2, PL = allPl().filter(p => p && !p.dead);
   for (const f of W.foes) {
-    const R = ROLES[f.role], sp = R.sp * W.m.foe * dt; f.cd -= dt; f.fl = Math.max(0, f.fl - dt); let tg = null, gx = cx, gy = cy, mv = 1, tp = null;
+    const R = ROLES[f.role], sp = R.sp * W.m.foe * dt * (f.el === 'rapide' ? ELITES.rapide.sp : 1); f.cd -= dt;
+    if (f.el === 'regen' && f.hp < f.mhp && W.t - (f.lh || 0) > 2) f.hp = Math.min(f.mhp, f.hp + f.mhp * .08 * dt); f.fl = Math.max(0, f.fl - dt); let tg = null, gx = cx, gy = cy, mv = 1, tp = null;
     /* le personnage attire les ennemis qui passent à moins de 6 cases (ils le lâchent au-delà de 9) */
     /* coop : l'ennemi poursuit le personnage le plus proche */
     let dp = 1e9, pl = null; for (const q of PL) { const d = Math.hypot(q.x - f.x, q.y - f.y); if (d < dp) { dp = d; pl = q; } }
@@ -577,13 +644,14 @@ function stepWeather(dt) {
   W.weT -= dt; if (W.weN) { W.weI -= dt / 4; if (W.weI <= 0) { W.we = W.weN; W.weN = ''; W.weI = 0; W.weT = 70 + W.r() * 60; W.fx.push({ t: 'weather' }); } } else if (W.weI < 1) W.weI = Math.min(1, W.weI + dt / 4);
   if (W.weT <= 0 && !W.weN) { const l = BIOMES[W.biome].we, n = l[Math.floor(W.r() * l.length)]; if (n === W.we) W.weT = 40; else W.weN = n; }
   if (W.we === 'meteores' && !W.lesson && W.t > 60) { W.met = (W.met ?? 6) - dt; if (W.met <= 0) { W.met = 5 + Math.random() * 6; const c = W.core, a = Math.random() * 6.28, d = 5 + Math.random() * 14; W.mets = W.mets || []; W.mets.push({ x: c.x + 2 + Math.cos(a) * d, y: c.y + 2 + Math.sin(a) * d, t: 2 }); } }
-  if (W.mets) { for (const m of W.mets) { m.t -= dt; if (m.t <= 0) { for (const f of W.foes) if (Math.hypot(f.x - m.x, f.y - m.y) < 1.8) hitFoe(f, 80); for (const b of W.list.slice()) if (b.k !== 'core' && Math.hypot(b.x + b.s / 2 - m.x, b.y + b.s / 2 - m.y) < 1.5) hurt(b, 34); W.fx.push({ t: 'meteor', x: m.x, y: m.y }); } } W.mets = W.mets.filter(m => m.t > 0); }
+  if (W.mets) { for (const m of W.mets) { m.t -= dt; if (m.t <= 0) { for (const f of W.foes) if (Math.hypot(f.x - m.x, f.y - m.y) < 1.8) hitFoe(f, 80, 1); for (const b of W.list.slice()) if (b.k !== 'core' && Math.hypot(b.x + b.s / 2 - m.x, b.y + b.s / 2 - m.y) < 1.5) hurt(b, 34); W.fx.push({ t: 'meteor', x: m.x, y: m.y }); } } W.mets = W.mets.filter(m => m.t > 0); }
 }
 const stageReady = () => W.stage < STAGES.length && canPay(stageNeed());
 function doStage() {
   if (!stageReady() || W.over) return false; pay(stageNeed()); W.stage++; W.splits = W.splits || []; W.splits.push(W.t);
   W.fx.push({ t: 'stage', n: W.stage }); const last = W.lesson?.need ? W.stage >= W.lesson.need.length : isLast();
-  if (last) { W.launch = W.lesson ? 12 : LAUNCH_T; if (!W.noWaves && !W.lesson) { W.nests.forEach((n, i) => W.spawnQ.push({ r: 'ta', boss: 1, t: 2 + i * 6, n: i })); W.nextWave = 1; } }
+  if (last && (W.sb || W.surv)) { /* bac à sable et survie : le portail ne s'ouvre pas, la partie continue */ }
+  else if (last) { W.launch = W.lesson ? 12 : LAUNCH_T; if (!W.noWaves && !W.lesson) { W.nests.forEach((n, i) => W.spawnQ.push({ r: 'ta', boss: 1, t: 2 + i * 6, n: i })); W.nextWave = 1; } }
   return true;
 }
 /* un convoyeur n'oublie plus jamais un minerai vu une fois (b.seen) : une foreuse refusait alors pour toujours d'y vider
@@ -591,13 +659,14 @@ function doStage() {
 function forget() { for (const b of W.list) if (b.it) { let m = 0; for (const t of b.it) m |= 1 << t.i; b.seen = m | (b.seen2 || 0); b.seen2 = m; } }
 function tick() {
   if (W.over) return; const dt = DT, g = W.net === 'guest'; W.t += dt; W.tod = (W.tod + dt / CYCLE) % 1;
-  const s = Math.floor(W.t); if (s !== W.sec) { W.sec = s; W.pb[s % 30] = null; W.cb[s % 30] = null; refreshMods(); if (s % 10 === 0) forget(); }
+  const s = Math.floor(W.t); if (s !== W.sec) { W.sec = s; W.pb[s % 30] = null; W.cb[s % 30] = null; refreshMods(); if (s % 10 === 0) forget(); if (W.sb && !g) for (let i = 0; i < NI; i++) if (W.inv[i] < 5000) W.inv[i] = 5000; }
   if (!g) stepWeather(dt); stepPower(); const L = W.list; for (let i = 0; i < L.length; i++) { const b = L[i]; if (b.hit) b.hit = Math.max(0, b.hit - dt); stepB(b, dt); }
   /* coop, invité : vagues, ennemis, météo et fin de partie viennent de l'hôte */
   if (g) { W.nextWave -= dt; guestFoes(dt); stepPlayer(dt); if (W.fx.length > 200) W.fx.splice(0, W.fx.length - 200); return; }
   if (!W.noWaves) { W.nextWave -= dt; if (W.nextWave <= 0) { callWave(); if (W.launch > 0) W.nextWave = 14; } }
   stepFoes(dt); stepPlayer(dt); for (const o of W.others) if (o.on) stepPlayer(dt, o);
   if (W.launch > 0 && !W.over) { W.launch -= dt; if (W.launch <= 0) { W.launch = 0; if (!W.free) W.over = 1; } }
+  if (W.goal && !W.over && !W.free && goalDone()) W.over = 1;
   if (W.fx.length > 200) W.fx.splice(0, W.fx.length - 200);
 }
 
@@ -632,10 +701,10 @@ function saveState(net) {
     if (Object.keys(x).length) o[10] = x; if (net) { o[11] = b.id; if (b.in) o[12] = [+b.pr.toFixed(3), b.on]; else if (b.k === 'drill') o[12] = [+b.pr.toFixed(3)]; } return o;
   });
   const p = W.player;
-  const s = { v: 2, N: W.N, run: W.run, biome: W.biome, t: W.t, tod: W.tod, stage: W.stage, tech: W.tech, inv: W.inv, made: W.made, wave: W.wave, nextWave: W.nextWave, we: W.we, weT: W.weT, launch: W.launch, kills: W.kills, free: W.free, splits: W.splits, core: W.core.hp, L };
+  const s = { v: 2, N: W.N, run: W.run, biome: W.biome, t: W.t, tod: W.tod, stage: W.stage, tech: W.tech, inv: W.inv, made: W.made, wave: W.wave, nextWave: W.nextWave, we: W.we, weT: W.weT, launch: W.launch, kills: W.kills, free: W.free, splits: W.splits, eliteK: W.eliteK, bossK: W.bossK, core: W.core.hp, L };
   if (p) s.player = [+p.x.toFixed(2), +p.y.toFixed(2), Math.round(p.hp), p.dead ? 1 : 0, +(p.respawn || 0).toFixed(1)];
   s.reveal = rle(W.reveal);
-  s.foes = W.foes.map(f => [f.role, +f.x.toFixed(1), +f.y.toFixed(1), Math.round(f.hp), Math.round(f.mhp), f.id]);
+  s.foes = W.foes.map(f => [f.role, +f.x.toFixed(1), +f.y.toFixed(1), Math.round(f.hp), Math.round(f.mhp), f.id, f.el || '']);
   if (net) { s.cid = W.core.id; s.fid = W.fid; s.ghosts = W.ghosts; s.mets = W.mets || null; s.weN = W.weN; s.weI = W.weI; }
   return s;
 }
@@ -644,7 +713,7 @@ function loadState(s) {
   const v = +s.v || 1, run = Object.assign(newRun(), s.run); if (!run.perks || typeof run.perks !== 'object') run.perks = {}; if (!Array.isArray(run.times)) run.times = [];
   const N = v >= 2 ? clamp(+s.N || BIG, 16, 400) : MAP;
   newWorld(run, { biome: BIOMES[s.biome] ? s.biome : undefined, N });
-  for (const k of ['t', 'tod', 'stage', 'tech', 'inv', 'made', 'wave', 'nextWave', 'we', 'weT', 'launch', 'kills', 'free', 'splits']) if (s[k] !== undefined && s[k] !== null) W[k] = s[k];
+  for (const k of ['t', 'tod', 'stage', 'tech', 'inv', 'made', 'wave', 'nextWave', 'we', 'weT', 'launch', 'kills', 'free', 'splits', 'eliteK', 'bossK']) if (s[k] !== undefined && s[k] !== null) W[k] = s[k];
   if (!WEATHER[W.we]) W.we = 'clair'; W.tech = Object.assign({ drill: 0, mach: 0, belt: 0, pow: 0, dmg: 0, hp: 0 }, W.tech);
   for (const k of ['inv', 'made']) { const a = Array.isArray(W[k]) ? W[k].slice(0, NI) : []; while (a.length < NI) a.push(0); W[k] = a.map(n => +n || 0); }
   if (v < 2) { W.allPow = 1; W.reveal.fill(1); W.inv[MUN] = Math.max(W.inv[MUN], 30); }
@@ -660,7 +729,7 @@ function loadState(s) {
     } catch (e) { }
   }
   W.core.mhp = maxHp(W.core); W.core.hp = clamp(+s.core || W.core.mhp, 1, W.core.mhp);
-  for (const f of Array.isArray(s.foes) ? s.foes : []) { if (!ROLES[f[0]]) continue; const q = spawnFoe(f[0] === 'boss' ? 'ta' : f[0], { x: f[1], y: f[2] }, f[0] === 'boss'); q.x = f[1]; q.y = f[2]; q.hp = f[3]; q.mhp = f[4]; if (f[5] > 0) q.id = f[5]; }
+  for (const f of Array.isArray(s.foes) ? s.foes : []) { if (!ROLES[f[0]]) continue; const q = spawnFoe(f[0] === 'boss' ? 'ta' : f[0], { x: f[1], y: f[2] }, f[0] === 'boss'); q.x = f[1]; q.y = f[2]; q.hp = f[3]; q.mhp = f[4]; if (f[5] > 0) q.id = f[5]; if (ELITES[f[6]]) q.el = f[6]; }
   if (s.cid > 0) { W.core.id = s.cid; if (s.cid >= ID) ID = s.cid + 1; } if (s.fid > 0) W.fid = Math.max(W.fid, s.fid); if (Array.isArray(s.ghosts)) W.ghosts = s.ghosts.filter(g => g && B[g.k]); if (s.weN !== undefined) { W.weN = s.weN || ''; W.weI = +s.weI || 0; }
   if (v >= 2 && s.reveal) unrle(s.reveal, W.reveal);
   const pp = s.player; if (Array.isArray(pp) && isFinite(pp[0]) && isFinite(pp[1])) { const p = W.player; p.x = clamp(+pp[0], .3, W.N - .3); p.y = clamp(+pp[1], .3, W.N - .3); p.hp = clamp(+pp[2] || p.hpMax, 0, p.hpMax); p.dead = pp[3] ? 1 : 0; p.respawn = p.dead ? Math.max(.1, +pp[4] || PLAYER.respawn) : 0; }

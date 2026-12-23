@@ -38,11 +38,12 @@ function eatFx() {
     case 'tesla': beams.push({ pts: f.pts, l: .2, m: .2, c: '#b9a6ff', w: .09, zig: 1 }); sfx('tesla', { x: f.pts[0][0], y: f.pts[0][1] }); break;
     case 'hit': burst(f.x, f.y, 3, f.c === 2 ? BIOMES[W.biome].f[2] : '#ffe2a8', 1.6, .05, .25); break;
     case 'bite': burst(f.x, f.y, 3, '#d8cfbf', 1.5, .06, .3); sfx('bite', f); break;
-    case 'kill': burst(f.x, f.y, 9, [BIOMES[W.biome].f[0], BIOMES[W.biome].f[1], BIOMES[W.biome].f[2]], 2.6, .11 * (1 + f.r), .7); sfx('kill', f); break;
+    case 'kill': burst(f.x, f.y, f.boss ? 40 : f.el ? 16 : 9, f.el ? [ELITES[f.el]?.c || '#fff', BIOMES[W.biome].f[2], '#ffffff'] : [BIOMES[W.biome].f[0], BIOMES[W.biome].f[1], BIOMES[W.biome].f[2]], f.boss ? 5 : 2.6, .11 * (1 + f.r), f.boss ? 1.3 : .7); if (f.boss) { rings.push({ x: f.x, y: f.y, r: .5, R: 4, l: .8, m: .8, c: '#ffd36b' }); V.shake = Math.max(V.shake, .8); sfx('boom', f); if (W.launch < 0) toast('Colosse abattu !', 'good'); } sfx('kill', f); break;
+    case 'blast': rings.push({ x: f.x, y: f.y, r: .2, R: 1.8, l: .45, m: .45, c: '#ff6a3d' }); burst(f.x, f.y, 20, ['#ff6a3d', '#ffd36b', '#3a3034'], 3.6, .13, .8); V.shake = Math.max(V.shake, .4); sfx('boom', f); break;
     case 'boom': rings.push({ x: f.x, y: f.y, r: .2, R: f.s * 1.3, l: .45, m: .45, c: '#ffb35a' }); burst(f.x, f.y, 18, ['#ffb35a', '#4a4650', '#ffe7b0'], 3.4, .14, .9); V.shake = Math.max(V.shake, f.s > 2 ? 1 : .35); sfx('boom', f); break;
     case 'meteor': rings.push({ x: f.x, y: f.y, r: .2, R: 2.4, l: .6, m: .6, c: '#ffd9a0' }); burst(f.x, f.y, 26, ['#ffb35a', '#8d8a86', '#ffffff'], 4.5, .16, 1); V.shake = Math.max(V.shake, .6); sfx('boom', f); break;
     case 'stage': rings.push({ x: W.core.x + 2, y: W.core.y + 2, r: 1, R: 9, l: 1.1, m: 1.1, c: BIOMES[W.biome].acc }); burst(W.core.x + 2, W.core.y + 2, 40, ['#ffffff', BIOMES[W.biome].acc, SIG], 6, .14, 1.3); sfx('stage'); onStage(f.n); break;
-    case 'wave': sfx('wave'); toast('Vague ' + W.wave, 'warn'); break;
+    case 'wave': sfx('wave'); toast(f.boss ? `Vague ${W.wave} : un colosse arrive !` : 'Vague ' + W.wave + (eliteP(W.wave) > 0 ? ', avec des élites' : ''), 'warn'); break;
     case 'weather': toast('Météo : ' + WEATHER[W.we].n + '. ' + WEATHER[W.we].d); break;
   } W.fx.length = 0;
 }
@@ -179,6 +180,8 @@ function drawOverlay3(dt) {
   /* jauges de vie */
   for (const b of W.list) { if (!(b.hp < b.mhp - 1) || !inView(b.x + b.s / 2, b.y + b.s / 2)) continue; const tall = BELTLIKE[b.k] ? .35 : b.k === 'core' ? 3.4 : b.s === 2 ? 1.6 : 1.1; if (!scr3(b.x + b.s / 2, tall, b.y + b.s / 2) || !onS(SCR3[0], SCR3[1])) continue; bar(g, SCR3[0], SCR3[1] - 4, Math.max(18, b.s * 30 * k), b.hp / b.mhp, b.k === 'core' ? 6 : 4); }
   for (const f of W.foes) { if (!(f.hp < f.mhp) || !inView(f.x, f.y)) continue; if (W.reveal && !W.reveal[clamp(f.y | 0, 0, W.N - 1) * W.N + clamp(f.x | 0, 0, W.N - 1)]) continue; const fly = ROLES[f.role] && ROLES[f.role].fly; if (!scr3(f.x, (fly ? 1.4 : .5) + f.r * 2.4, f.y) || !onS(SCR3[0], SCR3[1])) continue; bar(g, SCR3[0], SCR3[1], Math.max(16, f.r * 60 * k), f.hp / f.mhp, f.role === 'boss' ? 6 : 3, '#ff5a4a'); }
+  /* élites : pastille colorée (nom du trait de près) */
+  for (const f of W.foes) { const E = f.el && ELITES[f.el]; if (!E || !inView(f.x, f.y)) continue; if (W.reveal && !W.reveal[clamp(f.y | 0, 0, W.N - 1) * W.N + clamp(f.x | 0, 0, W.N - 1)]) continue; const fly = ROLES[f.role] && ROLES[f.role].fly; if (!scr3(f.x, (fly ? 1.4 : .5) + f.r * 2.4, f.y) || !onS(SCR3[0], SCR3[1])) continue; if (near) pill(g, SCR3[0], SCR3[1] - 13, E.n, E.c, '#16171c', 11); else disc(g, SCR3[0], SCR3[1] - 9, 4, E.c); }
   const pl = W.player; if (pl && !pl.dead && pl.hpMax && pl.hp < pl.hpMax && scr3(pl.x, 1.15, pl.y)) bar(g, SCR3[0], SCR3[1], 34, pl.hp / pl.hpMax, 5, pl.hp / pl.hpMax > .35 ? '#6fd08c' : '#ff5a4a');
   /* coop : pseudo au-dessus de chaque coéquipier (et flèche au bord de l'écran s'il est hors champ) */
   for (const o of W.others || []) { if (!o.on || o.dead || !o.name) continue; const ok = scr3(o.x, 1.3, o.y); let X = SCR3[0], Y = SCR3[1]; if (ok && onS(X, Y, -20) && Y > V.top + 10 && Y < H - V.bot) { pill(g, X, Y - 8, o.name, o.col || '#fff', '#16171c', 13); if (o.hp < o.hpMax) bar(g, X, Y + 8, 30, o.hp / o.hpMax, 4, o.hp / o.hpMax > .35 ? '#6fd08c' : '#ff5a4a'); } else { if (!ok) { X = W2 - X; Y = H - Y; } const cy0 = (V.top + H - V.bot) / 2, a = Math.atan2(Y - cy0, X - W2 / 2), hw = W2 / 2 - 46, hh = (H - V.top - V.bot) / 2 - 22, k2 = Math.min(hw / Math.abs(Math.cos(a) || .001), hh / Math.abs(Math.sin(a) || .001)); pill(g, W2 / 2 + Math.cos(a) * k2, cy0 + Math.sin(a) * k2, (Math.cos(a) < -.4 ? '‹ ' : '') + o.name + (Math.cos(a) > .4 ? ' ›' : ''), o.col || '#fff', '#16171c', 12); } }

@@ -118,6 +118,8 @@ R3D.dynTick = function (dt, T, acc) {
   }
   for (const s of W.shots) { const a = s.a || 0, c = s.c === 2 ? rgbOf(bio.f[2]) : s.c === 1 ? rgbOf('#ffffff') : rgbOf('#ffd36b'), L = s.c === 2 ? .2 : .38, h = s.c === 2 ? .6 : .45; beam(s.x - Math.cos(a) * L, h, s.y - Math.sin(a) * L, s.x, h, s.y, s.c === 2 ? .07 : .035, c[0] * 2.2, c[1] * 2.2, c[2] * 2.2); pA.add(s.x, h, s.y, s.c === 2 ? .45 : .3, .9, c[0], c[1], c[2]); }
   for (let i = rings.length - 1; i >= 0; i--) { const r = rings[i]; r.l -= dt; if (r.l <= 0) { rings.splice(i, 1); continue; } const k = 1 - r.l / r.m, R = lerp(r.r, r.R, 1 - (1 - k) * (1 - k)), c = rgbOf(r.c), a = (1 - k) * 1.3; RP.put(r.x, .12, r.y, 0, R, 1, R, c[0] * a, c[1] * a, c[2] * a); }
+  /* élites et colosses : halo coloré au sol */
+  for (const f of W.foes) { if ((!f.el && f.role !== 'boss') || !inView(f.x, f.y, 1)) continue; if (W.reveal && !W.reveal[clamp(f.y | 0, 0, W.N - 1) * W.N + clamp(f.x | 0, 0, W.N - 1)]) continue; const c = rgbOf(f.role === 'boss' ? '#ff3b30' : ELITES[f.el].c), R = f.r * 2.2 + Math.sin(t * 5 + f.id) * .08; RP.put(f.x, .1, f.y, 0, R, 1, R, c[0] * 1.6, c[1] * 1.6, c[2] * 1.6); pA.add(f.x, .35, f.y, f.r * 4, .35 + night * .3, c[0], c[1], c[2]); }
   if (W.mets) for (const m of W.mets) { const k = 1 - m.t / 2; RP.put(m.x, .1, m.y, 0, 1.6, 1, 1.6, 1.4 * (.4 + k), .3, .2); RP.put(m.x, .1, m.y, 0, 1.6 * (1 - k) + .05, 1, 1.6 * (1 - k) + .05, 1.2, .4, .25); if (m.t < .6) { const q = m.t / .6, x = m.x + q * 6, y = m.y - q * 3, h = q * 14; beam(x, h, y, x + 1.2, h + 2.6, y - .6, .16, 2, 1.3, .6); pA.add(x, h, y, 1.5, 1, 1, .8, .5); } }
   BP.end(); RP.end();
   /* météo */
@@ -164,6 +166,12 @@ function overlayTick(t) {
     R3D.ghostMat.emissive.setRGB(bad ? .5 : .05, bad ? .04 : .35, bad ? .02 : .12); R3D.ghostMat.color.setRGB(bad ? 1 : .8, bad ? .45 : 1, bad ? .4 : .85);
     quadAt(Q, q.x + s / 2, q.y + s / 2, s, s, .05, 0, bad ? 1.6 : .3, bad ? .2 : 1.3, bad ? .15 : .5); outline(q.x, q.y, s, s, .1, .06, bad ? 1.8 : .5, bad ? .25 : 1.8, bad ? .2 : .7);
     if (D.rng) rangeRing(1, q.x + s / 2, q.y + s / 2, D.rng * (W.m.range || 1), bad ? 0xff6a5a : 0xffffff);
+  }
+  /* plans : zone en cours de copie, aperçu du collage */
+  if (UI.selR) { const r = UI.selR, x = Math.min(r.x0, r.x1), y = Math.min(r.y0, r.y1), w = Math.abs(r.x1 - r.x0) + 1, h = Math.abs(r.y1 - r.y0) + 1; quadAt(Q, x + w / 2, y + h / 2, w, h, .06, 0, .1, .55, 1); outline(x, y, w, h, .12, .08, .4, 1.2, 1.8); }
+  if (UI.tool === 'paste' && UI.clip && UI.pasteAt) {
+    const bp = UI.clip, ox = UI.pasteAt.x, oy = UI.pasteAt.y, ok = UI.pasteAt.ok || []; outline(ox - .08, oy - .08, bp.w + .16, bp.h + .16, .14, .07, 1.6, 1.6, 1.6);
+    bp.L.forEach((e, i) => { const D = B[e[0]]; if (!D) return; const s = D.s, X = ox + e[1] + s / 2, Y = oy + e[2] + s / 2, g = ok[i] === 1, c = g ? [.12, .95, .38] : ok[i] === 2 ? [1, .62, .05] : [1, .1, .08]; quadAt(Q, X, Y, s * .94, s * .94, .1, 0, c[0], c[1], c[2]); if (!BELTLIKE[e[0]]) Bx.put(X, s * .3, Y, 0, s * .82, s * .6, s * .82, c[0], c[1], c[2]); if (BELTLIKE[e[0]] || D.dir || e[0] === 'arm') Ar.put(X, .22, Y, -e[3] * Math.PI / 2, 1, 1, 1, c[0], c[1], c[2]); });
   }
   if (UI.erase) for (const b of UI.erase) if (!b.dead) Bx.put(b.x + b.s / 2, b.s === 2 ? .7 : .4, b.y + b.s / 2, 0, b.s + .06, b.s === 2 ? 1.5 : .9, b.s + .06, 1.6, .15, .1);
   /* cible du tutoriel */

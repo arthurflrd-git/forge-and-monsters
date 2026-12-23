@@ -203,6 +203,51 @@ test('tickPerfMidFactory', () => {
   console.log(`      ${n} bâtiments, ${W.foes.length} ennemis : ${ms.toFixed(3)} ms par pas`); assert.ok(ms < 2, 'moins de 2 ms par pas : ' + ms);
 });
 
+/* ---------- élites, colosses, modes, campagne, plans ---------- */
+test('eliteTraits (blindé, scindeur, kamikaze, régénérant, véloce)', () => {
+  const W = flat(); W.wave = 3; const nest = { x: 30, y: 30 };
+  const a = G.spawnFoe('so', nest, 0, 'blinde'), n = G.spawnFoe('so', nest, 0, '');
+  assert.ok(Math.abs(a.mhp / n.mhp - G.ELITES.blinde.hp) < 1e-6, 'PV de l’élite');
+  const h0 = a.hp; G.hitFoe(a, 20); assert.ok(Math.abs(h0 - a.hp - 10) < 1e-6, 'balle divisée par deux'); G.hitFoe(a, 20, 1); assert.ok(Math.abs(h0 - a.hp - 30) < 1e-6, 'laser entier');
+  const sc = G.spawnFoe('so', nest, 0, 'scinde'), c0 = W.foes.length; G.hitFoe(sc, 1e6); assert.strictEqual(W.foes.length, c0 + 3, 'trois petits'); assert.ok(W.foes.slice(-3).every(f => f.role === 'sw' && f.hp > 0));
+  const wl = G.addB('wall', 40, 40), ex = G.spawnFoe('sw', nest, 0, 'explo'); ex.x = 40.5; ex.y = 41.6; const hw = wl.hp; G.hitFoe(ex, 1e6); assert.ok(wl.hp < hw, 'le mur encaisse l’explosion');
+  const rg = G.spawnFoe('so', nest, 0, 'regen'); rg.x = rg.y = 2; rg.hp = rg.mhp / 2; rg.lh = W.t - 5; G.set('W', W); ticks(30); assert.ok(rg.dead || rg.hp > rg.mhp / 2, 'se soigne');
+  assert.strictEqual(W.eliteK, 2, 'élites tuées comptées');
+});
+test('bossWaveAndElitesInWaves', () => {
+  G.newWorld(G.newRun({ seed: 'BOSS', lvl: 3 })); const W = G.W; W.wave = 9; G.callWave();
+  assert.ok(W.spawnQ.some(q => q.boss === 2), 'vague 10 : colosse'); assert.ok(W.spawnQ.some(q => q.el), 'des élites à la vague 10');
+  for (let i = 0; i < 30 * 8; i++) G.stepFoes(G.DT); const bo = W.foes.find(f => f.role === 'boss'); assert.ok(bo, 'colosse sur la carte');
+  assert.ok(bo.mhp < G.ROLES.boss.hp * 2, 'PV réduits pour un colosse de vague');
+  const s = JSON.parse(JSON.stringify(G.saveState())); G.loadState(s); assert.ok(G.W.foes.some(f => f.el), 'traits gardés dans la sauvegarde');
+});
+test('sandboxAndSurvivalRules', () => {
+  G.newWorld(G.newRun({ seed: 'SB', sb: 1 })); let W = G.W; assert.ok(W.sb && W.noWaves, 'bac à sable sans vagues'); assert.ok(G.unlocked('react') && G.unlocked('tesla'), 'tout débloqué');
+  W.inv[0] = 3; ticks(40); assert.ok(W.inv[0] >= 5000, 'stock rechargé');
+  G.newWorld(G.newRun({ seed: 'SB2', sb: 1, waves: 1 })); assert.ok(!G.W.noWaves, 'bac à sable avec vagues');
+  G.newWorld(G.newRun({ seed: 'SV', surv: 1 })); W = G.W; assert.strictEqual(W.nextWave, G.SURV.first); W.inv.fill(99999); W.stage = 4; assert.ok(G.doStage()); assert.strictEqual(W.launch, -1, 'pas de lancement en survie');
+  W.wave = 30; assert.ok(G.waveGap() <= G.SURV.gap - 30 * G.SURV.shrink + 1e-9 || G.waveGap() === G.SURV.gapMin, 'vagues de plus en plus serrées');
+  const s = JSON.parse(JSON.stringify(G.saveState())); G.loadState(s); assert.ok(G.W.surv, 'règle gardée par la sauvegarde');
+});
+test('campaignGoals', () => {
+  for (const c of G.CAMPAIGN) { G.newWorld(G.newRun({ mode: 'camp', camp: c.id, seed: c.seed, lvl: c.lvl })); assert.strictEqual(G.W.biome, c.biome, c.id + ' biome'); assert.ok(G.W.goal, c.id + ' objectif'); }
+  G.newWorld(G.newRun({ mode: 'camp', camp: 'c1', seed: 'CAMP-AUBE' })); let W = G.W; assert.ok(W.noWaves, 'mission 1 sans vagues'); W.made[G.PLA] = 59; G.tick(); assert.strictEqual(W.over, 0); W.made[G.PLA] = 60; G.tick(); assert.strictEqual(W.over, 1, 'objectif atteint');
+  G.newWorld(G.newRun({ mode: 'camp', camp: 'c6', seed: 'CAMP-FOSSE', lvl: 2 })); W = G.W; assert.ok(!G.unlocked('solar'), 'solaire interdit'); assert.strictEqual(G.whyNot('solar', 5, 5), 'Pas encore débloqué');
+  G.newWorld(G.newRun({ mode: 'camp', camp: 'c2', seed: 'CAMP-DEFILE' })); W = G.W; W.wave = 8; W.foes.length = 0; W.spawnQ.length = 0; assert.strictEqual(G.goalVal(), 8); G.tick(); assert.strictEqual(W.over, 1, 'huit vagues repoussées');
+});
+test('blueprintCopyPasteRotateUndo', () => {
+  const W = flat(); W.stage = 5; W.ore.fill(0); const dr = G.addB('drill', 8, 8), L = line(10, 8, 0, 4), sp = G.addB('split', 14, 8, 0), so = G.addB('sort', 15, 10, 1); so.f = 2; sp.out = 1 | 2; L[0].fr = 4;
+  const bp = G.copyBP(8, 8, 15, 10); assert.ok(bp && bp.L.length === 7, 'sept bâtiments copiés : ' + (bp && bp.L.length)); assert.strictEqual(bp.w, 8); assert.strictEqual(bp.h, 3);
+  const inv0 = W.inv.slice(), n0 = W.list.length; const r = G.pasteBP(bp, 8, 20); assert.strictEqual(r.n, 7, 'tout collé'); assert.strictEqual(W.list.length, n0 + 7);
+  const so2 = at(15, 22); assert.ok(so2 && so2.k === 'sort' && so2.f === 2 && so2.d === 1, 'réglages du trieur'); assert.strictEqual(at(14, 20).out, 3, 'sorties du répartiteur'); assert.strictEqual(at(10, 20).fr, 4, 'entrée latérale');
+  assert.ok(G.undo(), 'annuler'); assert.strictEqual(W.list.length, n0, 'collage annulé d’un coup'); assert.deepStrictEqual(W.inv, inv0, 'remboursé');
+  const rb = G.rotBP(bp); assert.strictEqual(rb.w, 3); assert.strictEqual(rb.h, 8); const r2 = G.pasteBP(rb, 30, 20); assert.strictEqual(r2.n, 7, 'collé tourné');
+  assert.ok(at(32, 20) && at(32, 20).k === 'drill' && at(32, 20).x === 31, 'foreuse tournée en place'); assert.strictEqual(at(32, 22).d, 1, 'convoyeur tourné vers le bas'); assert.strictEqual(at(32, 22).fr, 8, 'entrée tournée');
+  const r3 = G.pasteBP(rb, 30, 20); assert.strictEqual(r3.n, 0); assert.strictEqual(r3.miss, 7, 'cases occupées sautées'); assert.deepStrictEqual(gridOk(W), []);
+  W.player.reach = 10; W.player.x = 5; W.player.y = 45; const r4 = G.pasteBP(bp, 40, 2); assert.ok(r4.far > 0 && r4.n === 0, 'trop loin');
+  assert.strictEqual(G.pasteBP({ L: [['__proto__', 0, 0, 0]] }, 3, 3).n, 0, 'entrée invalide ignorée');
+});
+
 /* ---------- lancement ---------- */
 let ok = 0; const only = process.argv[2];
 for (const [n, f] of T) {

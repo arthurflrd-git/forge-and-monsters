@@ -166,3 +166,35 @@ function noise2(seed) {
 function seedName(r) { const A = ['VEGA', 'ORION', 'NOVA', 'TITAN', 'LYRA', 'ATLAS', 'HELIOS', 'KRONOS', 'RIGEL', 'CERES', 'ARGOS', 'ONYX']; return A[Math.floor(r() * A.length)] + '-' + Math.floor(100 + r() * 900); }
 const fmtT = s => { s = Math.max(0, s); const m = Math.floor(s / 60), c = Math.floor(s % 60); return m + ':' + String(c).padStart(2, '0'); };
 const fmtTd = s => fmtT(s) + ',' + Math.floor((s % 1) * 10);
+
+/* ---------- élites et colosses (vagues) ----------
+   À partir de la vague ELITE_FROM, une partie des ennemis reçoit un trait. Toutes les BOSS_EVERY vagues, un colosse
+   (rôle boss, PV ×BOSS_WAVE_HP) mène la vague. hp : multiplicateur de PV ; sp : multiplicateur de vitesse. */
+const ELITES = {
+  blinde: { n: 'Blindé', d: 'Les balles lui font moitié moins mal. Le laser le perce.', c: '#a9c6e0', hp: 1.5 },
+  rapide: { n: 'Véloce', d: 'Court 60 % plus vite.', c: '#ffd23f', hp: 1.1, sp: 1.6 },
+  regen: { n: 'Régénérant', d: 'Se soigne s’il n’est pas touché pendant deux secondes.', c: '#6dff9e', hp: 1.35 },
+  scinde: { n: 'Scindeur', d: 'Se divise en trois petits à sa mort.', c: '#ff8ad8', hp: 1.25 },
+  explo: { n: 'Kamikaze', d: 'Explose à sa mort et abîme ce qui l’entoure.', c: '#ff6a3d', hp: 1.15 }
+};
+const ELITE_IDS = Object.keys(ELITES), ELITE_FROM = 6, BOSS_EVERY = 10, BOSS_WAVE_HP = .5;
+
+/* ---------- règles de partie (drapeaux de run, valables en solo comme en coop) ----------
+   run.sb = bac à sable (tout débloqué, stock illimité, vagues au choix run.waves) ; run.surv = survie (pas de portail,
+   vagues sans fin, de plus en plus serrées) ; run.camp = identifiant d'une mission de campagne. */
+const SURV = { first: 100, gap: 48, gapMin: 26, shrink: .6, bud: 1.25 };
+
+/* ---------- campagne : missions écrites à la main (graine, biome et objectif fixes) ----------
+   goal.t : portal (ouvrir le portail), make (produire n de la ressource i), waves (repousser n vagues),
+   kills (détruire n ennemis), stage (assembler n étages). st : temps (s) pour 3 et 2 étoiles. */
+const CAMPAIGN = [
+  { id: 'c1', n: 'Premier contact', biome: 'plaines', seed: 'CAMP-AUBE', lvl: 1, noWaves: 1, goal: { t: 'make', i: PLA, n: 60 }, st: [300, 480], d: 'Une plaine paisible, aucun nid à l’horizon. Monte ta première chaîne : foreuses, fonderie, noyau.' },
+  { id: 'c2', n: 'Ligne de front', biome: 'canyon', seed: 'CAMP-DEFILE', lvl: 1, goal: { t: 'waves', n: 8 }, st: [560, 700], d: 'Les défilés du canyon canalisent les monstres. Tiens huit vagues avec tes tourelles et tes munitions.' },
+  { id: 'c3', n: 'Circuits imprimés', biome: 'neocite', seed: 'CAMP-NEON', lvl: 1, goal: { t: 'make', i: CIR, n: 40 }, st: [600, 840], d: 'La néo-cité réclame de l’électronique. Produis quarante circuits : plaques et cuivre doivent arriver ensemble.' },
+  { id: 'c4', n: 'Nuit polaire', biome: 'banquise', seed: 'CAMP-GIVRE', lvl: 2, we: 'blizzard', night: 1, goal: { t: 'portal' }, st: [900, 1200], d: 'Tu te poses en pleine nuit, sous le blizzard. Le solaire faiblit : prévois des générateurs.' },
+  { id: 'c5', n: 'Îles en péril', biome: 'archipel', seed: 'CAMP-RECIF', lvl: 2, goal: { t: 'kills', n: 160 }, st: [720, 960], d: 'Les nids pullulent sur l’archipel. Détruis cent soixante ennemis : les convoyeurs flottent, pas eux.' },
+  { id: 'c6', n: 'Sans soleil', biome: 'abysses', seed: 'CAMP-FOSSE', lvl: 2, ban: ['solar'], inv: { 2: 40 }, goal: { t: 'stage', n: 3 }, st: [840, 1100], d: 'Aucun panneau solaire au fond de la fosse. Le noyau seul t’alimente jusqu’aux générateurs : économise chaque watt.' },
+  { id: 'c7', n: 'La horde', biome: 'savane', seed: 'CAMP-HORDE', lvl: 4, inv: { 0: 260, 4: 40 }, goal: { t: 'waves', n: 16 }, st: [900, 1060], d: 'Seize vagues, des élites, un colosse. Murs, lasers et réparateurs seront tes meilleurs amis.' },
+  { id: 'c8', n: 'Cœur stellaire', biome: 'caldeira', seed: 'CAMP-COEUR', lvl: 5, goal: { t: 'portal' }, st: [1080, 1440], d: 'La dernière mission : ouvre le portail au cœur du volcan, toute la chaîne jusqu’au réacteur.' }
+];
+const campById = id => CAMPAIGN.find(c => c.id === id) || null;
