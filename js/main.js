@@ -8,7 +8,7 @@ function mergeMeta(o) {
   if (!o || typeof o !== 'object') return; for (const k of ['best', 'biome', 'daily', 'lessons']) for (const i in o[k] || {}) { const v = +o[k][i]; if (v > 0 && (!P[k][i] || v < P[k][i])) P[k][i] = v; }
   for (const k of ['wins', 'far', 'kills']) P[k] = Math.max(P[k], +o[k] || 0); if ((+o.at || 0) > P.at) { P.at = +o.at; const okS = s => s && (s.v === 1 || s.v === 2) && BIOMES[s.biome] ? s : null; P.save = okS(o.save); P.side = okS(o.side); P.pend = o.pend?.run && o.pend.perks?.every(k => PERKS[k]) ? o.pend : null; if (o.snd !== undefined) P.snd = !!o.snd; if (o.mus !== undefined) P.mus = !!o.mus; }
 }
-function saveMeta() { P.at = Date.now(); P.snd = AU.on; P.mus = AU.mus; const s = JSON.stringify(P); try { localStorage.setItem(KEY, s); } catch { } cloudPush(s); }
+function saveMeta() { try { window.Hub && Hub.progress('forge', P.wins ? `Monde ${Math.max(P.far, 1)} atteint · ${P.wins} portail${P.wins > 1 ? 's' : ''}` : ''); } catch { } P.at = Date.now(); P.snd = AU.on; P.mus = AU.mus; const s = JSON.stringify(P); try { localStorage.setItem(KEY, s); } catch { } cloudPush(s); }
 const slot = () => W.run.mode === 'exp' ? 'save' : 'side';
 function saveRun() { if (W && !W.lesson && !W.over && W.t > 3) { P[slot()] = saveState(); if (slot() === 'save') P.pend = null; saveMeta(); } }
 async function cloudPush(s) { if (!CLOUD.db) return; CLOUD.want = s; if (CLOUD.busy) return; CLOUD.busy = true; try { while (CLOUD.want) { const w = CLOUD.want; CLOUD.want = null; await CLOUD.db.doc(`data/users/${CLOUD.id}/partie`).set({ j: w, at: Date.now() }); } } catch { } CLOUD.busy = false; }
