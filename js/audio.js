@@ -1,0 +1,23 @@
+/* Forge & Monster's — sons et musique, synthétisés */
+const AU = { c: null, on: true, mus: true, last: {}, next: 0, bar: 0 };
+function audioStart() {
+  if (AU.c) { if (AU.c.state === 'suspended') AU.c.resume().catch(() => { }); return; }
+  try { const C = window.AudioContext || window.webkitAudioContext; if (!C) return; AU.c = new C(); AU.m = AU.c.createGain(); AU.m.gain.value = .5; const cp = AU.c.createDynamicsCompressor(); AU.m.connect(cp); cp.connect(AU.c.destination); AU.mg = AU.c.createGain(); AU.mg.gain.value = .5; AU.mg.connect(AU.m); const n = AU.c.sampleRate, b = AU.c.createBuffer(1, n, n), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; AU.nz = b; AU.c.resume?.().catch(() => { }); } catch { AU.c = null; }
+}
+function tone(f, F, t, v, type = 'triangle', dl = 0, out) { const c = AU.c, n = c.currentTime + dl, o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.setValueAtTime(f, n); o.frequency.exponentialRampToValueAtTime(Math.max(20, F), n + t); g.gain.setValueAtTime(0, n); g.gain.linearRampToValueAtTime(v, n + .006); g.gain.exponentialRampToValueAtTime(.0008, n + t); o.connect(g); g.connect(out || AU.m); o.start(n); o.stop(n + t + .02); }
+function hiss(f, F, t, v, q = 1, dl = 0) { const c = AU.c, n = c.currentTime + dl, s = c.createBufferSource(), b = c.createBiquadFilter(), g = c.createGain(); s.buffer = AU.nz; b.type = 'bandpass'; b.Q.value = q; b.frequency.setValueAtTime(f, n); b.frequency.exponentialRampToValueAtTime(F, n + t); g.gain.setValueAtTime(v, n); g.gain.exponentialRampToValueAtTime(.0008, n + t); s.connect(b); b.connect(g); g.connect(AU.m); s.start(n, Math.random() * .5, t + .02); }
+const SFX = {
+  tap: () => tone(620, 480, .05, .12), place: () => { tone(190, 90, .13, .4, 'square'); hiss(900, 300, .09, .3); }, belt: () => tone(520 + Math.random() * 90, 400, .035, .1), sell: () => { hiss(500, 1700, .12, .22); tone(300, 160, .1, .16); },
+  up: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, f, .16, .2, 'triangle', i * .055)), no: () => tone(150, 110, .13, .25, 'sawtooth'), mine: () => { hiss(2300, 1200, .05, .35, 3); tone(900, 500, .04, .1); },
+  gun: v => { hiss(1900, 500, .06, .15 * v); tone(420, 140, .05, .1 * v, 'square'); }, laser: v => tone(1500, 340, .16, .13 * v, 'sawtooth'), tesla: v => hiss(3600, 900, .16, .3 * v, 2), bite: v => hiss(700, 300, .06, .16 * v),
+  kill: v => { hiss(900, 160, .16, .28 * v); tone(240, 60, .14, .15 * v, 'square'); }, boom: v => { hiss(420, 60, .55, .85 * v, .6); tone(110, 32, .45, .5 * v); },
+  wave: () => { for (const d of [0, .3]) { tone(233, 233, .24, .22, 'sawtooth', d); tone(277, 277, .24, .16, 'sawtooth', d); } }, stage: () => [392, 523, 659, 784, 1047].forEach((f, i) => { tone(f, f, .5, .2, 'triangle', i * .09); tone(f / 2, f / 2, .5, .12, 'sine', i * .09); }), win: () => [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => tone(f, f, .9, .2, 'triangle', i * .12)), lose: () => [330, 277, 220, 147].forEach((f, i) => tone(f, f * .97, .7, .22, 'sawtooth', i * .22))
+};
+const SGAP = { gun: .055, laser: .08, tesla: .1, bite: .12, kill: .05, belt: .02, boom: .08 };
+sfx = (n, f) => { if (!AU.on || !AU.c || AU.c.state !== 'running') return; const t = AU.c.currentTime; if (t - (AU.last[n] || -1) < (SGAP[n] || .02)) return; let v = 1; if (f && W) { v = clamp(1.25 - Math.hypot(f.x - V.cx, f.y - V.cy) / 17, 0, 1); if (v < .05) return; } AU.last[n] = t; try { SFX[n]?.(v); } catch { } };
+/* nappe lente : quatre accords, couleur selon le biome */
+function music() {
+  if (!AU.c || !AU.on || !AU.mus || AU.c.state !== 'running' || !W) return; const t = AU.c.currentTime; if (t < AU.next) return; AU.next = t + 5.2; const root = 55 * Math.pow(2, (hashStr(W.biome) % 7) / 12), pr = [[0, 7, 15, 22], [-4, 8, 15, 19], [-7, 5, 12, 20], [-2, 5, 14, 17]][AU.bar++ % 4], hot = W.foes.length > 5 || W.launch > 0;
+  for (const [i, s] of pr.entries()) { const c = AU.c, o = c.createOscillator(), g = c.createGain(), l = c.createBiquadFilter(); o.type = i ? 'triangle' : 'sawtooth'; o.frequency.value = root * Math.pow(2, s / 12) * (i ? 2 : 1); o.detune.value = (i - 1.5) * 4; l.type = 'lowpass'; l.frequency.value = hot ? 900 : 480; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(i ? .05 : .045, t + 1.8); g.gain.linearRampToValueAtTime(0, t + 5.9); o.connect(l); l.connect(g); g.connect(AU.mg); o.start(t); o.stop(t + 6); }
+  for (let k = 0; k < (hot ? 12 : 5); k++) if (Math.random() < .75) { const f = root * 8 * Math.pow(2, pr[Math.random() * 4 | 0] / 12); tone(f, f, .5, .035, 'sine', k * (hot ? .42 : 1) + Math.random() * .04, AU.mg); }
+}

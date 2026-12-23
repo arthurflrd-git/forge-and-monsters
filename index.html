@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Forge &amp; Monster's</title>
+<meta name="claude:search" content="Jeu d’usine automatisée et de défense en 3D pour iPhone et PC, dans l’esprit de Factorio : tu diriges un personnage sur une grande carte à explorer, tu mines à la main, poses foreuses, convoyeurs, bras, coffres et poteaux électriques, fabriques des munitions pour tes tourelles et construis un portail en cinq étages, chrono en route, face à des ennemis futuristes ou archéologiques. Mondes aléatoires à l’infini, 16 biomes, météo et cycle jour/nuit, académie en six leçons, défi du jour et records.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Semi+Condensed:wght@500;600;700&family=Unbounded:wght@600;800&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="gl" aria-hidden="true"></canvas>
+<canvas id="cv" aria-label="Carte du monde"></canvas>
+<div id="joy" hidden aria-hidden="true"><div id="joyK"></div></div>
+
+<header id="hud" hidden>
+  <div class="row a">
+    <button class="ic" data-a="pause" aria-label="Pause"><i data-i="pause"></i></button>
+    <div class="clock"><b id="clock">0:00</b><span id="wname"></span><u id="php" hidden><s></s></u></div>
+    <button class="chip" id="powChip" data-a="stats" aria-label="Énergie"><i data-i="bolt"></i><b id="pow"></b></button>
+    <button class="chip" id="weChip" data-a="weather" aria-label="Météo"><i id="weI" data-i="sun"></i></button>
+    <button class="chip" id="waChip" data-a="wave" aria-label="Prochaine vague"><i data-i="alert"></i><b id="wave"></b></button>
+  </div>
+  <div class="row s" id="stage"><div class="st"><span id="stName"></span><div id="stNeed"></div></div><button id="stGo" data-a="stage" hidden>Assembler</button></div>
+  <div class="inv" id="inv"></div>
+</header>
+
+<div id="coach" hidden><div><b id="cTitle"></b><p id="cText"></p></div><button class="ic" data-a="quitLesson" aria-label="Quitter la leçon"><i data-i="close"></i></button></div>
+
+<nav id="side" hidden>
+  <button class="ic" id="bGhost" data-a="rebuild" hidden aria-label="Reconstruire"><i data-i="wrench"></i><em id="nGhost"></em></button>
+  <button class="ic" data-a="undo" aria-label="Annuler"><i data-i="undo"></i></button>
+  <button class="ic" data-a="center" aria-label="Recentrer"><i data-i="target"></i></button>
+  <button class="ic" id="bRot" data-a="rotCam" data-v="1" hidden aria-label="Tourner la vue"><i data-i="rot"></i></button>
+  <button class="ic" id="bView" data-a="view" aria-label="Analyse"><i data-i="chart"></i></button>
+  <button class="ic" id="bCraft" data-a="craftSheet" hidden aria-label="Fabriquer à la main"><i data-i="hand"></i><em id="nCraft" hidden></em></button>
+  <button class="ic" id="bTech" data-a="tech" aria-label="Recherche"><i data-i="flask"></i></button>
+</nav>
+
+<footer id="console" hidden>
+  <div id="tip"></div>
+  <div class="tabs" id="tabs"></div>
+  <div class="tray" id="tray"></div>
+</footer>
+
+<div id="down" hidden><b>Tu es à terre</b><span>Retour au noyau dans <em id="downT">5</em> s. L’usine continue sans toi.</span></div>
+<section id="sheet" hidden></section>
+<div id="toasts" aria-live="polite"></div>
+
+<main id="screen"><canvas id="poster" aria-hidden="true"></canvas><div id="panel"><h1>Forge &amp;<br>Monster's</h1></div></main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="js/data.js"></script>
+<script src="js/world.js"></script>
+<script src="js/sim.js"></script>
+<script src="js/art.js"></script>
+<script src="js/packs.js"></script>
+<script src="js/render.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/tuto.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/r3d/scene.js"></script>
+<script src="js/r3d/terrain.js"></script>
+<script src="js/r3d/models.js"></script>
+<script src="js/r3d/dyn.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
