@@ -1,4 +1,6 @@
-/* Hub « Mes jeux » : menu déroulant commun à Fête de poche, Forge & Monster's, Carré Magique et Mille Portes.
+/* Hub « Mes jeux » : menu déroulant commun à tous les jeux du site.
+ * SOURCE UNIQUE : fete-de-poche/site/hub/hub.js. Forge & Monster's charge ce fichier directement en ligne ; sa copie js/hub.js
+ * ne sert que de secours (hors ligne, essai local) et se met à jour avec `node tools/hub.js`. Ne modifier que l'original.
  * Utilisation : <script src=".../hub.js"></script> puis un élément vide <div data-hub></div> dans un menu.
  *   Hub.progress(id, 'texte court')  → mémorise la progression affichée sous le nom du jeu.
  *   Hub.float({ when: fn, side: 'left'|'right' }) → bouton flottant, visible quand when() est vrai.
@@ -11,7 +13,7 @@
     return '<svg viewBox="0 0 48 48" aria-hidden="true"><rect x="2" y="2" width="44" height="44" rx="12" fill="' + bg + '" stroke="#1E1A3A" stroke-width="3"/>' + body + '</svg>';
   };
   var GAMES = [
-    { id: 'fete', name: 'Fête de poche', tag: 'Mini-jeux à plusieurs, un téléphone chacun', url: BASE + 'fete-de-poche/', path: '/fete-de-poche/',
+    { id: 'fete', name: 'Fête de poche', tag: 'Près de 30 jeux à plusieurs, un téléphone chacun', url: BASE + 'fete-de-poche/', path: '/fete-de-poche/',
       icon: I('#FF4F9A', '<path d="M12 12h24v12c0 7-5 11-12 12-7-1-12-5-12-12z" fill="#FFF4E0" stroke="#1E1A3A" stroke-width="2.6"/><circle cx="24" cy="22" r="4.5" fill="#FFD23F" stroke="#1E1A3A" stroke-width="2.2"/>') },
     { id: 'forge', name: 'Forge & Monster’s', tag: 'Usine automatisée et défense en 3D', url: BASE + 'forge-and-monsters/', path: '/forge-and-monsters/',
       icon: I('#FF8A3D', '<path d="M10 17h22c0 4 3 6 7 6v3c-5 0-8 2-9 5H18c-1-3-4-5-8-5z" fill="#2B2F3A" stroke="#1E1A3A" stroke-width="2"/><path d="M19 31h10v5H19zM14 36h20" stroke="#1E1A3A" stroke-width="2.6" fill="#2B2F3A"/><path d="M33 10l-3 5M37 12l-5 4M27 9l1 5" stroke="#FFD23F" stroke-width="2.4" stroke-linecap="round"/>') },
